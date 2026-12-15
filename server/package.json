@@ -1,0 +1,59 @@
+{
+  "name": "server-myhome",
+  "version": "1.0.0",
+  "appVersion": "0.0.3.5",
+  "description": "",
+  "main": "serverapp.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "jest",
+    "test:unit": "jest tests/unit/",
+    "test:integration": "jest tests/integration/",
+    "test:all": "jest",
+    "start": "node serverapp.js",
+    "dev": "nodemon serverapp.js"
+  },
+  "nodemonConfig": {
+    "ignore": [
+      ".configData/**/*",
+      "configData/**/*",
+      "data/**/*",
+      "tmp/**/*",
+      "logs/**/*",
+      "coverage/**/*",
+      "*.log"
+    ],
+    "watch": [
+      "services/",
+      "*.js",
+      "*.json"
+    ],
+    "ext": "js,json",
+    "delay": "1000"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1169.0",
+    "@aws-sdk/lib-storage": "^3.1169.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "joi": "^18.3.2",
+    "jsonwebtoken": "^9.0.3",
+    "modbus-serial": "^8.0.25",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "jest": "^30.5.2",
+    "nodemon": "^3.1.14",
+    "serialport": "^13.0.0"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.3.0"
+  }
+}

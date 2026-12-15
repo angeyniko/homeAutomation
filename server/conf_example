@@ -1,0 +1,162 @@
+LOG_LEVEL=dev                      # error | info (по умолчанию, = production) | dev
+NODERED_ENABLED=true
+MODBUS_ENABLED=true
+
+
+SERVER_PORT=3010
+WSR_PORT_IN=9200
+WSR_HOST=127.0.0.1                  # интерфейс NodeRED WS (канал без аутентификации); 0.0.0.0 — все, только за файрволом
+WSD_PORT_IN=9202
+
+# ── Демо-период и техническое обслуживание ─────────────────────────────
+# Даты — ГГГГ-ММ-ДД или ДД.ММ.ГГГГ, наступают в 00:00 по Москве. После правки — перезапуск сервера.
+DEMO_MODE=false                    # true — демо-версия: с DEMO_END_DATE сообщение при каждом нажатии в приложении
+DEMO_END_DATE=2026-12-31           # дата окончания демо
+MAINTENANCE_ENABLED=false          # true — с MAINTENANCE_DATE раз в месяц напоминание о ТО
+MAINTENANCE_DATE=2027-06-01        # дата, с которой нужно ТО; после ТО укажите следующую
+MAINTENANCE_URL=https://a78.by     # сайт — ссылка в напоминании
+
+USERS_FILE=./data/users.enc
+AUTH_KEY_FILE=./data/auth.key
+# AUTH_MASTER_KEY=             # опционально, 64 hex-символа вместо файла
+
+DEVICE_NAME='BMax'
+MANAGE_DOOR=false                  # true — управление замком через GPIO (gpioConf.json)
+
+
+JWT_SECRET=''  # openssl rand -hex 32  (32 символов для production)
+JWT_EXPIRES=1d
+JWT_ISSUER=myhome
+
+AUTH_BCRYPT_ROUNDS=10
+AUTH_MIN_PASSWORD_LEN=8
+AUTH_LOGIN_MAX_ATTEMPTS=5
+AUTH_LOGIN_IP_MAX_ATTEMPTS=20
+AUTH_LOGIN_WINDOW_MS=900000
+AUTH_LOGIN_LOCK_MS=900000
+AUTH_TIMEOUT_MS=60000                 # сколько соединение Dashboard ждёт входа, потом закрывается; 0 — не закрывать
+AUTH_STRICT=FALSE
+TRUST_PROXY=FALSE
+
+DEFAULT_USER_NAME='poddy'
+DEFAULT_USER_PASSWORD='poddyPASS'
+DEFAULT_USER_DID='poddy_base'
+DEFAULT_USER_LEVEL=1
+DEFAULT_USER_SOURCE='PoddyBase'
+
+DATA_DIR='./.configData'             # папка конфигураций: <dID>.json, modbusMap.json, cameras.json
+
+# ── Modbus TCP (Ethernet, services/modbusTCPBridge.js) — инструкция: docs/modbus-tcp.md ──
+# Включение — MODBUS_ENABLED в начале файла. Карта тегов: $DATA_DIR/modbusMap.json
+# (образец — modbusMap.json в корне проекта).
+MODBUS_DID=igumen                    # dID пользователя, в чей конфиг пишутся значения (если не задан в карте)
+MODBUS_DEVICE=pr205                  # id устройства из MODBUS_DEVICES для тегов карты без "deviceId"
+MODBUS_DEVICES='[{
+    "id":"pr205",
+    "host":"192.168.10.5",
+    "port":502,
+    "unitId":1
+    }]'
+MODBUS_TIMEOUT=3000                  # мс ожидания ответа
+MODBUS_RECONNECT_MIN=1000            # переподключение: от … мс
+MODBUS_RECONNECT_MAX=30000           # … до мс (удваивается при неудачах)
+MODBUS_POLL_ERROR_THRESHOLD=5        # после N ошибок опроса подряд интервал увеличивается
+MODBUS_POLL_BACKOFF_MULTIPLIER=2     # во сколько раз
+MODBUS_POLL_MAX_INTERVAL=300000      # но не больше, мс
+
+# ── Modbus RTU (RS-485, modBus/) — инструкция: docs/modbus-rtu.md ──────
+MODBUS_RTU_ENABLED=false             # true — поднять Master/Slave RTU по MODBUS_RTU_CONF
+MODBUS_RTU_CONF=./modBus/modbusConf.json
+#MODBUS_ROLE=slave                   # переопределяет "role" из MODBUS_RTU_CONF: master | slave | both
+
+# ── Видеонаблюдение ────────────────────────────────────────────────────
+VIDEO_ENABLED=true
+VIDEO_CAMERAS_FILE=                # список камер 1–16 (по умолчанию $DATA_DIR/cameras.json, образец — cameras.example.json)
+VIDEO_MOCK_CAMERAS=4               # нет файла камер → он создаётся с N муляжами (0–16, 0 — не создавать); см. docs/cameras.md
+# Устарело: при создании cameras.json адрес попадёт в файл первой камерой (cam01), дальше не используется
+VIDEO_RTSP_URL=                    # rtsp://user:pass@host:554/stream (пароль кодируйте: @ → %40)
+# Кто видит камеры без своего "dID" в cameras.json (и муляжи):
+#   VIDEO_DID=igumen                           — один dID
+#   VIDEO_DID='["igumen", "poddy_base"]'       — список (JSON); или через запятую: igumen,poddy_base
+#   VIDEO_DID=*                                — все пользователи
+# Не задан: камеры — DEFAULT_USER_DID, муляжи — все пользователи ("*").
+VIDEO_DID=
+VIDEO_MIN_LEVEL=1                  # минимальный уровень пользователя для просмотра
+
+# Снимки для Vue
+VIDEO_SNAPSHOT_INTERVAL_MS=5000    # минимум 500
+VIDEO_SNAPSHOT_QUALITY=3           # 2 (лучшее) … 31
+VIDEO_SNAPSHOT_MAX_WIDTH=640       # 0 — без масштабирования
+VIDEO_DECODE_KEYFRAMES_ONLY=false  # true — декодировать только ключевые кадры (меньше CPU, снимки не чаще GOP)
+
+# Сегменты MP4
+VIDEO_SEGMENT_DURATION_SEC=600
+VIDEO_FRAGMENTED_MP4=true          # читаемые файлы после обрыва питания
+VIDEO_TMP_DIR=/video/archive
+VIDEO_TMP_MAX_MB=2048              # лимит локального архива, 0 — без лимита
+VIDEO_RETENTION_DAYS=7          # удалять сегменты старше N дней, 0 — не удалять
+
+NOTIFICATION_MEDIA_DIR=/video/notifications
+NOTIFICATION_MEDIA_SWEEP_MIN=60 #  как часто искать осиротевшие кадры
+
+# Выгрузка и контроль
+VIDEO_UPLOAD_INTERVAL_SEC=300
+VIDEO_UPLOAD_MIN_AGE_SEC=30
+VIDEO_WATCHDOG_SEC=60              # перезапуск ffmpeg, если нет кадров
+FFMPEG_PATH=ffmpeg
+FFMPEG_EXTRA_ARGS=                 # входные опции ffmpeg (до -i)
+
+
+# MTS Cloud S3 (без этих параметров выгрузка отключена)
+MTS_S3_ENDPOINT=
+MTS_S3_REGION=ru-central-1
+MTS_S3_BUCKET=
+MTS_S3_ACCESS_KEY_ID=
+MTS_S3_SECRET_ACCESS_KEY=
+MTS_S3_PREFIX=video-archive
+MTS_S3_FORCE_PATH_STYLE=true
+
+# ── Видеоклипы по событию камеры → Telegram (services/motionClipService.js) ──
+# Работает при VIDEO_ENABLED=true и TELEGRAM_ENABLED=true. Камера (HiWatch DS-I200(E):
+# Сеть → Дополнительно → Прослушивание HTTP) шлёт POST на
+#   http://<сервер>:<SERVER_PORT>/camera-events/<CAMERA_EVENT_TOKEN>/<id камеры из cameras.json>
+# Сервер записывает клип из RTSP камеры, отправляет подписчикам в Telegram и удаляет файл.
+CAMERA_EVENT_TOKEN=                # секрет в URL камеры (openssl rand -hex 16); пусто — приём событий выключен
+CAMERA_EVENT_TYPES=vmd,fielddetection,linedetection   # eventType события камеры через запятую (регистр не важен) или *
+# Саботаж (закрыт объектив, сбит угол, расфокус): видео не пишется, подписчикам уходит текст со звуком.
+# Включается на камере: Событие → События и обнаружение → «Детектор тампера» (+ «Уведомить центр наблюдения»).
+CAMERA_TAMPER_TYPES=shelteralarm,tamperdetection      # eventType саботажа; пусто — оповещения выключены
+CAMERA_TAMPER_COOLDOWN_SEC=300     # пауза между оповещениями о саботаже одной камеры
+CLIP_SECONDS=10                    # длина клипа, 3–60
+CLIP_COOLDOWN_SEC=60               # пауза между клипами одной камеры
+CLIP_MAX_PARALLEL=2                # сколько клипов пишется одновременно (1–8)
+CLIP_TRANSCODE=false               # true — перекодировать в H.264 (нужно, если камера отдаёт H.265; грузит CPU)
+CLIP_TMP_DIR=/video/motion-clips   # временные файлы; не совпадает с VIDEO_TMP_DIR (его забирает выгрузка в S3)
+
+# ── Оповещения (type: message) ─────────────────────────────────────────
+NOTIFY_DEDUP_TTL_MS=30000          # подавление одинаковых сообщений
+NOTIFY_HISTORY_SIZE=50             # сколько последних сообщений хранить на dID
+
+# ── Уведомления по условиям (docs/notifications.md) ────────────────────
+NOTIFICATION_ENABLED=true
+NOTIFICATION_CHECK_INTERVAL_MS=10000   # как часто проверять условия (не чаще 1000)
+NOTIFICATION_MAX_ITEMS=200            # уведомлений на один dID
+#NOTIFICATION_MEDIA_DIR=              # кадры камер активных уведомлений (по умолчанию $DATA_DIR/notification_media)
+
+# ── Telegram (настройка — docs/telegram.md) ────────────────────────────
+TELEGRAM_ENABLED=false
+TELEGRAM_BOT_TOKEN=                # токен от @BotFather
+# Код регистрации в боте: пользователь пишет боту → вводит этот код → логин → пароль.
+# Пусто — регистрация через бота выключена (остаётся только код из приложения: /start КОД)
+TELEGRAM_REGISTRATION_CODE=
+TELEGRAM_DEBUG=false               # true — подробный лог подключения к боту (без кода и пароля), для отладки
+TELEGRAM_DIALOG_TTL_MS=600000      # сколько бот ждёт ответа в диалоге регистрации (10 минут)
+TELEGRAM_POLL_TIMEOUT_S=25
+TELEGRAM_LINK_TTL_MS=600000        # срок жизни одноразового кода из приложения (10 минут)
+TELEGRAM_MAX_INPUT_LEN=1000        # максимум символов во входящем сообщении
+TELEGRAM_RATE_PER_MIN=20           # лимит входящих сообщений с одного чата
+TELEGRAM_BAD_CODE_LIMIT=5          # ошибок подключения (код, логин/пароль) до блокировки чата
+TELEGRAM_BAD_CODE_LOCK_MS=86400000 # блокировка чата — сутки
+#TELEGRAM_BLOCKS_FILE=             # блокировки чатов (по умолчанию $DATA_DIR/telegram_blocks.json)
+#TELEGRAM_CHATS_FILE=              # выбранный в чате объект /object (по умолчанию $DATA_DIR/telegram_chats.json)
+#TELEGRAM_API_BASE=https://api.telegram.org
