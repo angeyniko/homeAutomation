@@ -14,6 +14,9 @@ npm start                  # node serverapp.js
 npm run dev                # то же под nodemon (перезапуск при изменении кода)
 ```
 
+На рабочем объекте сервер запускается как сервис systemd (автозапуск, перезапуск при падении и зависании,
+журнал): `sudo ./deploy/install-service.sh` — подробно в [docs/systemd.md](docs/systemd.md).
+
 Каталоги данных (в git не попадают): `data/` — пользователи и ключ шифрования,
 `.configData/` (`DATA_DIR`) — конфигурации dID и `modbusMap.json`, `tmp/` — видеоархив до выгрузки.
 

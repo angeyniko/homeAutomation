@@ -1,0 +1,56 @@
+# /etc/systemd/system/myhome-server.service — сервер MyHome (serverapp.js)
+# Создан из шаблона deploy/myhome-server.service скриптом deploy/install-service.sh
+# (каталог, пользователь, путь к node, лимиты памяти). Описание параметров — docs/systemd.md.
+# Не правьте этот файл: настройки — через systemctl edit myhome-server (см. docs/systemd.md).
+
+[Unit]
+Description=MyHome server (WebSocket, Modbus, video, Telegram)
+Documentation=file://@@APP_DIR@@/docs/systemd.md
+Wants=network-online.target
+After=network-online.target
+# Перезапуск без ограничения числа попыток: дом должен работать, даже если сервер падал много раз
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@@USER@@
+Group=@@GROUP@@
+@@SUPPLEMENTARY_GROUPS@@
+# conf.env, DATA_DIR, tmp и users.enc задаются путями относительно рабочего каталога
+WorkingDirectory=@@APP_DIR@@
+
+# Память процесса node:
+#  --max-old-space-size — потолок кучи V8: при утечке процесс упадёт и будет перезапущен,
+#                         а не уйдёт в своп и не «зависнет»
+#  MALLOC_ARENA_MAX=2   — glibc не держит десятки арен: RSS после пиковой нагрузки ниже
+Environment=NODE_ENV=production
+Environment=MALLOC_ARENA_MAX=2
+ExecStart=@@NODE@@ --max-old-space-size=@@MAX_OLD_SPACE_MB@@ @@APP_DIR@@/serverapp.js
+
+Restart=always
+RestartSec=5
+
+# Остановка: SIGTERM только главному процессу — сервер сам останавливает ffmpeg и закрывает
+# соединения (до 10 с); оставшиеся процессы группы через TimeoutStopSec получают SIGKILL
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Ограничение памяти всей группы (node + ffmpeg камер). При превышении systemd завершает сервис,
+# и Restart=always поднимает его заново. infinity — без ограничения.
+MemoryMax=@@MEMORY_MAX@@
+
+# Логи — в журнал systemd (journalctl -u myhome-server). Защита журнала от лавины сообщений.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=myhome-server
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=3000
+
+# Умеренная изоляция. /sys не закрываем: через /sys/class/gpio управляется замок (MANAGE_DOOR).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

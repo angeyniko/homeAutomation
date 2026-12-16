@@ -1,0 +1,220 @@
+# Сервер MyHome как сервис systemd
+
+Сервер (`serverapp.js`) работает как сервис systemd `myhome-server`: запускается при загрузке,
+перезапускается при падении и при зависании, пишет логи в журнал systemd.
+
+Подходит для любой платы с Linux и systemd: Orange Pi / Raspberry Pi (Armbian, Debian, Ubuntu),
+мини-ПК, обычный ПК. Лимиты памяти установщик подбирает по объёму RAM платы.
+
+## 1. Что входит
+
+| Файл (каталог `deploy/`) | Куда устанавливается | Назначение |
+|---|---|---|
+| `myhome-server.service` | `/etc/systemd/system/` | сервис сервера |
+| `myhome-healthcheck.service`, `.timer`, `.sh` | `/etc/systemd/system/` (скрипт остаётся в `deploy/`) | раз в минуту проверяет, отвечает ли сервер; если 3 раза подряд нет — перезапускает |
+| `journald-myhome.conf` | `/etc/systemd/journald.conf.d/myhome.conf` | ограничивает размер журнала (по умолчанию 200 МБ) и сохраняет его между перезагрузками |
+| `install-service.sh` | — | установка, проверка и удаление |
+
+**Зачем отдельная проверка.** `Restart=always` перезапускает сервер, только если процесс *завершился*.
+Зависший процесс жив, и systemd его не трогает. Проверка по таймеру запрашивает
+`http://127.0.0.1:<SERVER_PORT>/health`: зависший сервер не отвечает, и его перезапускают.
+
+## 2. Требования
+
+- **systemd** (есть во всех перечисленных системах): `systemctl --version`.
+- **Node.js 20 или новее**: `node -v`. Если версия старше или Node нет, поставьте LTS-версию:
+  - пакетом NodeSource (<https://github.com/nodesource/distributions>);
+  - или архивом с <https://nodejs.org/en/download> под архитектуру платы (`uname -m`: `aarch64` — `linux-arm64`,
+    `x86_64` — `linux-x64`), распакованным в `/usr/local`.
+  - Node из **nvm** тоже работает, но лежит в домашнем каталоге: после смены версии в nvm переустановите сервис
+    (раздел 7).
+- **curl** — для проверки `/health`: `sudo apt install curl`.
+- **ffmpeg** — если подключены камеры: `sudo apt install ffmpeg`.
+
+## 3. Установка
+
+```sh
+# 1. Код сервера — в постоянный каталог, например /opt/myhome
+sudo mkdir -p /opt/myhome && sudo chown "$USER" /opt/myhome
+git clone git@github.com:angeyniko/homeAutomation.git /opt/myhome
+cd /opt/myhome/server
+
+# 2. Зависимости (без пакетов для разработки и тестов)
+npm ci --omit=dev
+
+# 3. Настройки: образец — conf_example
+cp conf_example conf.env
+nano conf.env
+```
+
+В `conf.env` обязательно проверьте:
+
+- `JWT_SECRET` — постоянный секрет длиной не меньше 32 символов (`openssl rand -hex 32`).
+  **Без него после каждого перезапуска сервиса все пользователи выходят из приложения.**
+- `LOG_LEVEL=info` (или `error`). Уровень `dev` пишет каждое сообщение и каждый запрос Modbus — только для отладки.
+- `VIDEO_MOCK_CAMERAS=0` на рабочем объекте: муляж камеры — постоянно работающий ffmpeg.
+  Если `cameras.json` уже создан с муляжами, удалите из него камеры с `"source": "test"`.
+
+```sh
+# 4. Посмотреть, что будет установлено (ничего не меняет)
+sudo ./deploy/install-service.sh --dry-run
+
+# 5. Установить и запустить
+sudo ./deploy/install-service.sh
+```
+
+Установщик проверяет Node.js, `node_modules`, `conf.env`, определяет пользователя, путь к `node` и порт,
+создаёт unit-файлы, включает автозапуск и запускает сервис.
+
+### Параметры установщика
+
+| Параметр | По умолчанию | Что задаёт |
+|---|---|---|
+| `--user ИМЯ` | владелец каталога сервера | от чьего имени работает сервер |
+| `--heap-mb N` | RAM ≤ 1 ГБ → 256, ≤ 2 ГБ → 512, больше → 1024 | потолок кучи V8, МБ |
+| `--memory-max ЗНАЧЕНИЕ` | 75 % RAM | общий лимит памяти сервера вместе с ffmpeg камер (`600M`, `2G`, `infinity`) |
+| `--journal-max ЗНАЧЕНИЕ` | `200M` | максимальный размер журнала systemd |
+| `--no-healthcheck` | — | не ставить проверку `/health` |
+| `--no-journald` | — | не менять настройки журнала |
+| `--no-start` | — | установить, но не запускать |
+| `--dry-run` | — | только показать результат |
+| `--uninstall` | — | остановить и удалить сервис |
+
+Сервер работает от непривилегированного пользователя. Установщик добавляет ему группы `dialout`
+(RS-485, Modbus RTU), `gpio` и `video`, если они есть в системе.
+
+## 4. Управление
+
+```sh
+sudo systemctl status myhome-server       # состояние, PID, память, последние строки лога
+sudo systemctl restart myhome-server      # перезапуск (например, после правки conf.env)
+sudo systemctl stop myhome-server         # остановка (проверка /health в это время не вмешивается)
+sudo systemctl start myhome-server
+sudo systemctl disable myhome-server      # не запускать при загрузке
+sudo systemctl enable myhome-server       # снова запускать при загрузке
+systemctl list-timers myhome-healthcheck  # когда следующая проверка /health
+```
+
+Остановка корректная: сервер сам завершает ffmpeg, Modbus и соединения (до 10 с).
+Если что-то зависло, через 20 с systemd завершает оставшиеся процессы принудительно.
+
+## 5. Логи
+
+```sh
+journalctl -u myhome-server -f                  # в реальном времени
+journalctl -u myhome-server --since "1 hour ago"
+journalctl -u myhome-server -b -1               # предыдущая загрузка: что было перед перезагрузкой
+journalctl -u myhome-server -p err              # только ошибки
+journalctl -u myhome-healthcheck                # проверки /health и перезапуски из-за зависания
+journalctl --disk-usage                         # сколько места занимает журнал
+```
+
+Журнал не растёт бесконечно: размер ограничен (`--journal-max`), записи старше месяца удаляются.
+
+## 6. Зависание или утечка памяти: как понять, что происходит
+
+**Строка `[health]`** — раз в 5 минут (`HEALTH_LOG_INTERVAL_MIN` в `conf.env`):
+
+```
+[health] - работает 3600 с; память: RSS 98 МБ, heap 15/22 МБ, external 4 МБ;
+цикл событий: p99 2 мс, max 12 мс; ресурсов 12; VUE 2, nRED 1, ...
+```
+
+```sh
+journalctl -u myhome-server | grep '\[health\] - работает' | tail -20
+```
+
+| Что видно | Что это значит |
+|---|---|
+| `heap` (первое число) растёт от строки к строке часами и не падает | утечка памяти в коде сервера |
+| `RSS` вырос после пиковой нагрузки и стоит на месте, `heap` в норме | это не утечка: память занята после пика, процесс работает нормально |
+| растёт `ресурсов` при постоянном числе `VUE`/`nRED` | не закрываются сокеты, таймеры или процессы |
+| `цикл событий: p99` сотни мс и больше | сервер отвечает с задержкой: занят тяжёлой операцией |
+| ошибка `цикл событий был заблокирован N мс` | сервер «замирал» на N мс |
+| в `journalctl -u myhome-healthcheck`: «сервер не отвечает — перезапускаем» | сервер был жив, но не отвечал; проверка его перезапустила |
+| в `systemctl status`: `oom-kill` или `memory limit` | превышен `MemoryMax`: systemd завершил сервис и запустил заново |
+
+**Состояние прямо сейчас** (только с самой платы):
+
+```sh
+curl -s http://127.0.0.1:3010/health
+```
+
+Ответ в формате JSON: память, задержки цикла событий, самая долгая блокировка с момента запуска (`maxStallMs`),
+соединения. С другого компьютера адрес отвечает 404.
+
+## 7. Изменение настроек
+
+**Параметры сервера** — в `conf.env`, затем `sudo systemctl restart myhome-server`.
+
+**Параметры сервиса** (память, переменные окружения) — без правки установленного unit-файла, через дополнение:
+
+```sh
+sudo systemctl edit myhome-server
+```
+
+Пример — поднять лимиты на ПК с большим числом камер:
+
+```ini
+[Service]
+MemoryMax=3G
+ExecStart=
+ExecStart=/usr/bin/node --max-old-space-size=1536 /opt/myhome/server/serverapp.js
+```
+
+Пустая строка `ExecStart=` обязательна: она отменяет команду из основного файла.
+Путь к `node` смотрите в `systemctl cat myhome-server`.
+
+**Проверка `/health`** — частота в `myhome-healthcheck.timer` (`OnUnitActiveSec`), порог в
+`myhome-healthcheck.service` (`FAILS_BEFORE_RESTART`, `HEALTH_TIMEOUT_S`). Меняются так же: `systemctl edit`.
+
+**Сменился путь к node, каталог или пользователь** — просто повторите установку: `sudo ./deploy/install-service.sh`.
+Дополнения из `systemctl edit` сохранятся.
+
+## 8. Обновление сервера
+
+```sh
+cd /opt/myhome
+git pull
+cd server && npm ci --omit=dev
+sudo systemctl restart myhome-server
+journalctl -u myhome-server -n 50        # проверить, что запустился без ошибок
+```
+
+Если в обновлении менялись файлы в `deploy/`, повторите `sudo ./deploy/install-service.sh`.
+
+## 9. GPIO (управление замком, `MANAGE_DOOR=true`)
+
+Запись в `/sys/class/gpio` обычно доступна только root. Варианты:
+
+- запускать сервер от root: `sudo ./deploy/install-service.sh --user root`;
+- или выдать права группе `gpio` правилом udev, если система этого не делает сама (в Armbian и Raspberry Pi OS
+  группа `gpio` часто уже есть). Тогда сервер остаётся под обычным пользователем.
+
+Установщик предупреждает, если `MANAGE_DOOR=true`, а сервер запускается не от root.
+
+## 10. Если сервис не запускается
+
+```sh
+systemctl status myhome-server
+journalctl -u myhome-server -n 100 --no-pager
+```
+
+| Сообщение | Причина и что делать |
+|---|---|
+| `status=203/EXEC` | не найден `node` по пути из unit-файла (Node переустановлен или обновлён через nvm) — повторите установку |
+| `status=217/USER` | пользователя из unit-файла нет — повторите установку с `--user` |
+| `status=200/CHDIR` | каталог сервера перемещён или удалён — повторите установку из нового каталога |
+| `EACCES` / `permission denied` на `conf.env`, `.configData`, `data` | файлы принадлежат другому пользователю: `sudo chown -R <пользователь> /opt/myhome/server` |
+| `EADDRINUSE` | порт занят (например, сервер запущен вручную в терминале) — остановите ручной запуск |
+| `Cannot find module` | не установлены зависимости: `npm ci --omit=dev` в каталоге сервера |
+| сервис перезапускается каждые несколько секунд | ошибка при старте — первые строки после `Started MyHome server` в `journalctl -u myhome-server` |
+
+## 11. Удаление
+
+```sh
+sudo ./deploy/install-service.sh --uninstall
+```
+
+Останавливает сервер и проверку, удаляет unit-файлы. Код сервера, `conf.env`, данные и настройки журнала
+не удаляются.
