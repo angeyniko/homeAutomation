@@ -290,8 +290,10 @@ if (topic === 'scenarios/file') {
   if (!raw || typeof raw !== 'object') return null;
   S.source = 'server';
   load(raw, 'сервер');
-  const file = flow.get('scnFile');
-  if (file) out[2] = { filename: file, payload: JSON.stringify(raw, null, 2) }; // копия на случай работы без сервера
+  // Копия на случай работы без сервера. Путь — не только из узла «Путь к файлу сценариев»:
+  // при старте Node-RED сервер присылает сценарии раньше, и копия оставалась устаревшей
+  const file = flow.get('scnFile') || scenariosFilePath();
+  out[2] = { filename: file, payload: JSON.stringify(raw, null, 2) };
   evalAll = true;
 } else if (topic === 'config') {
   if (S.raw) load(S.raw, 'новая конфигурация устройств');

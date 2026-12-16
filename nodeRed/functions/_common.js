@@ -21,6 +21,14 @@ function toBool(v) {
   return null;
 }
 
+// Путь к копии сценариев: NR_SCENARIOS_FILE, иначе scenarios.json рядом с devices.json.
+// Одна функция для узла «Путь к файлу сценариев» и движка: сервер может прислать сценарии
+// раньше, чем отработает узел пути, и копия должна записаться и в этом случае.
+function scenariosFilePath() {
+  const devices = env.get('NR_DEVICES_FILE') || '/home/webApp/nodered/devices.json';
+  return env.get('NR_SCENARIOS_FILE') || `${devices.replace(/[^/]*$/, '')}scenarios.json`;
+}
+
 // Vue присылает room и как строку, и как массив из одного элемента
 function firstOf(v) {
   return Array.isArray(v) ? v[0] : v;
