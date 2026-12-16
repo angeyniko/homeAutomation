@@ -100,6 +100,13 @@ describe('auth.loginUser', () => {
     expect(res.code).toBe('BAD_CREDENTIALS');
   });
 
+  test('очередь проверок паролей переполнена → BUSY, сессии нет', async () => {
+    userStore.verifyCredentials.mockRejectedValue(Object.assign(new Error('busy'), { code: 'PASSWORD_BUSY' }));
+    const res = await auth.loginUser('cl-busy', 'ivan', 'pass', '4.4.4.4');
+    expect(res.code).toBe('BUSY');
+    expect(auth.getSession('cl-busy')).toBeNull();
+  });
+
   test('resume отключённого пользователя отклоняется', async () => {
     userStore.findUser.mockResolvedValue({ ...user, disabled: true });
     const token = auth.issueToken(user);

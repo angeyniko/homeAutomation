@@ -18,7 +18,7 @@ const cfg = require('./authConfig');
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
+const passwords = require('./passwordHasher'); // bcryptjs в отдельном потоке
 const logger = require('./logger.js');
 logger.initLogging();
 
@@ -206,7 +206,7 @@ async function bootstrap() {
     users: [newUserRecord({
       id: 1,
       username: DEFAULT_NAME,
-      hash: await bcrypt.hash(pass, cfg.BCRYPT_ROUNDS),
+      hash: await passwords.hash(pass, cfg.BCRYPT_ROUNDS),
       level: DEFAULT_LEVEL,
       did: DEFAULT_DID,
       source: DEFAULT_SOURCE,
@@ -418,13 +418,13 @@ async function listDataSources() {
 
 let dummyHash = null;
 async function getDummyHash() {
-  if (!dummyHash) dummyHash = await bcrypt.hash(crypto.randomBytes(8).toString('hex'), cfg.BCRYPT_ROUNDS);
+  if (!dummyHash) dummyHash = await passwords.hash(crypto.randomBytes(8).toString('hex'), cfg.BCRYPT_ROUNDS);
   return dummyHash;
 }
 
 async function verifyCredentials(username, password) {
   const user = await findUser(username);
-  const ok = await bcrypt.compare(String(password), user ? user.password : await getDummyHash());
+  const ok = await passwords.compare(String(password), user ? user.password : await getDummyHash());
   return user && ok ? user : null;
 }
 
@@ -444,7 +444,7 @@ async function registerUser(username, password, level, dID, sourceName, extra = 
   const email = parseEmail(extra.email);
   const displayName = parseDisplayName(extra.displayName);
   const notify = extra.notify !== undefined ? parseNotify(extra.notify, defaultNotify()) : undefined;
-  const hash = await bcrypt.hash(password, cfg.BCRYPT_ROUNDS);
+  const hash = await passwords.hash(password, cfg.BCRYPT_ROUNDS);
 
   return mutate((data) => {
     if (data.users.some((u) => norm(u.username) === norm(username))) {
@@ -472,7 +472,7 @@ async function changePassword(username, oldPassword, newPassword) {
   const current = await verifyCredentials(username, oldPassword);
   if (!current) throw authError('BAD_PASSWORD', 'Текущий пароль неверен');
   checkPasswordPolicy(newPassword);
-  const hash = await bcrypt.hash(newPassword, cfg.BCRYPT_ROUNDS);
+  const hash = await passwords.hash(newPassword, cfg.BCRYPT_ROUNDS);
   return mutate((data) => {
     const u = data.users.find((x) => x.id === current.id);
     u.password = hash;
@@ -509,7 +509,7 @@ async function linkUserToDataSource(userId, dataSourceId) {
 
 async function setPassword(username, newPassword, { mustChange = false } = {}) {
   checkPasswordPolicy(newPassword);
-  const hash = await bcrypt.hash(newPassword, cfg.BCRYPT_ROUNDS);
+  const hash = await passwords.hash(newPassword, cfg.BCRYPT_ROUNDS);
   return mutate((data) => {
     const u = findIn(data, username);
     u.password = hash;

@@ -141,7 +141,14 @@ async function loginUser(clientId, username, password, ip = 'unknown') {
     return { error: `Слишком много попыток. Повторите через ${lock.retryAfter} сек.`, code: 'LOCKED' };
   }
 
-  const user = await userStore.verifyCredentials(uname, password);
+  let user;
+  try {
+    user = await userStore.verifyCredentials(uname, password);
+  } catch (e) {
+    // очередь проверок паролей переполнена (перебор) — не ошибка сервера
+    if (e.code === 'PASSWORD_BUSY') return { error: 'Сервер занят, повторите вход через несколько секунд', code: 'BUSY' };
+    throw e;
+  }
   if (!user) {
     recordLoginFailure(uname, ip);
     return { error: 'Неверный логин или пароль', code: 'BAD_CREDENTIALS' };
