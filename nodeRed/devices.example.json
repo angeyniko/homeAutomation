@@ -1,0 +1,142 @@
+{
+  "dID": "igumen",
+  "defaults": {
+    "republishSec": 300,
+    "timeoutSec": 0,
+    "notifyOffline": true
+  },
+  "rooms": {
+    "room01": {
+      "title": "Гостиная",
+      "group": "1 этаж"
+    },
+    "room02": {
+      "title": "Котельная",
+      "group": "Подвал"
+    }
+  },
+  "devices": [
+    {
+      "id": "th_living",
+      "title": "Датчик Гостиная",
+      "topic": "zigbee2mqtt/th_living",
+      "room": "room01",
+      "timeoutSec": 3600,
+      "connectItem": "dConnect01",
+      "points": [
+        {
+          "path": "temperature",
+          "item_name": "dTemp01",
+          "decimals": 1,
+          "deadband": 0.2
+        },
+        {
+          "path": "humidity",
+          "item_name": "dHum01",
+          "decimals": 0,
+          "deadband": 1
+        },
+        {
+          "path": "battery",
+          "item_name": "dBat01",
+          "decimals": 0,
+          "republishSec": 3600
+        }
+      ]
+    },
+    {
+      "id": "relay_lamp",
+      "title": "Свет Гостиная",
+      "topic": "zigbee2mqtt/relay_lamp",
+      "room": "room01",
+      "poll": {
+        "intervalSec": 300,
+        "payload": {
+          "state": ""
+        }
+      },
+      "points": [
+        {
+          "path": "state",
+          "item_name": "aLamp01",
+          "type": "bool",
+          "map": {
+            "ON": true,
+            "OFF": false
+          }
+        },
+        {
+          "path": "state",
+          "request": "setpoints",
+          "item_name": "sLamp01",
+          "type": "bool",
+          "map": {
+            "ON": true,
+            "OFF": false
+          },
+          "set": {
+            "field": "state"
+          }
+        }
+      ]
+    },
+    {
+      "id": "trv_boiler",
+      "title": "Термостат Котельная",
+      "topic": "zigbee2mqtt/trv_boiler",
+      "room": "room02",
+      "timeoutSec": 1800,
+      "points": [
+        {
+          "path": "local_temperature",
+          "item_name": "dTemp02",
+          "decimals": 1,
+          "deadband": 0.2
+        },
+        {
+          "path": "current_heating_setpoint",
+          "request": "setpoints",
+          "item_name": "sTemp02",
+          "decimals": 1,
+          "min": 5,
+          "max": 30,
+          "set": {
+            "field": "current_heating_setpoint"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tasmota_pump",
+      "title": "Насос (Tasmota)",
+      "topic": "tele/pump/SENSOR",
+      "room": "room02",
+      "timeoutSec": 900,
+      "points": [
+        {
+          "path": "ENERGY.Power",
+          "item_name": "dPower01",
+          "deadband": 5
+        },
+        {
+          "path": "ENERGY.Voltage",
+          "item_name": "dVoltage01",
+          "deadband": 2
+        },
+        {
+          "topic": "stat/pump/POWER",
+          "request": "system",
+          "item_name": "aPump01",
+          "type": "bool",
+          "set": {
+            "topic": "cmnd/pump/POWER",
+            "map": {
+              "true": "ON",
+              "false": "OFF"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

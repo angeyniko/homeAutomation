@@ -1,0 +1,15 @@
+// Состояние соединения с сервером (узел status на «WS сервер»).
+// Подключились → init/init_ws (без него сервер не присылает команды) и «Переотправить всё».
+// Выход 1 → «В сервер»; выход 2 → «Переотправить всё» (поток «Устройства»).
+
+const online = Boolean(msg.status && msg.status.fill === 'green');
+const was = flow.get('wsOnline') === true;
+flow.set('wsOnline', online);
+if (!online || was) return null;
+
+const nr = global.get('nr');
+if (!nr) return null; // init_ws отправит «Новая конфигурация», когда файл загрузится
+return [
+  { payload: { type: 'init', request: 'init_ws', payload: { source: 'nodered' } } },
+  { topic: 'resend' },
+];

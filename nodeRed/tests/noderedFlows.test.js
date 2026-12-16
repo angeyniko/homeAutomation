@@ -1,0 +1,417 @@
+// Потоки Node-RED (flows.json): сборка, связи узлов и код функций.
+// Функции выполняются так же, как в узле function Node-RED: тело с аргументами
+// msg, node, flow, global, env; контексты — простые хранилища в памяти.
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { json } = require('../build.js');
+
+const FLOWS_FILE = path.join(__dirname, '../flows.json');
+const EXAMPLE = JSON.parse(fs.readFileSync(path.join(__dirname, '../devices.example.json'), 'utf8'));
+const flows = JSON.parse(fs.readFileSync(FLOWS_FILE, 'utf8'));
+const byId = new Map(flows.map((n) => [n.id, n]));
+
+function store(initial = {}) {
+  const data = { ...initial };
+  return { get: (k) => data[k], set: (k, v) => { data[k] = v; }, data };
+}
+
+// Среда выполнения: глобальный контекст общий, flow — у каждой вкладки свой
+function runtime(envVars = {}) {
+  const global = store();
+  const flowsCtx = {};
+  const run = (name, msg) => {
+    const n = flows.find((x) => x.type === 'function' && x.name === name);
+    if (!n) throw new Error(`нет функции ${name}`);
+    const flow = flowsCtx[n.z] = flowsCtx[n.z] || store();
+    const node = { warn: jest.fn(), error: jest.fn(), status: jest.fn() };
+    const env = { get: (k) => envVars[k] };
+    // eslint-disable-next-line no-new-func
+    const result = new Function('msg', 'node', 'flow', 'global', 'env', n.func)(msg, node, flow, global, env);
+    return { result, node, flow };
+  };
+  const flowOf = (tabLabel) => {
+    const tab = flows.find((n) => n.type === 'tab' && n.label === tabLabel);
+    return flowsCtx[tab.id] = flowsCtx[tab.id] || store();
+  };
+  return { run, global, flowOf };
+}
+
+function loaded(config = EXAMPLE) {
+  const rt = runtime();
+  const r = rt.run('Разбор конфигурации', { payload: JSON.stringify(config) });
+  return { ...rt, summary: r.result.payload, parseNode: r.node };
+}
+
+const posts = (result) => (result && result[0] ? result[0].map((m) => m.payload) : []);
+
+describe('сборка и структура flows.json', () => {
+  test('flows.json собран из текущих функций (npm run build)', () => {
+    expect(fs.readFileSync(FLOWS_FILE, 'utf8')).toBe(json());
+  });
+
+  test('четыре вкладки, провода и link-связи указывают на существующие узлы', () => {
+    expect(flows.filter((n) => n.type === 'tab').map((n) => n.label))
+      .toEqual(['1. Инициализация', '2. Устройства', '3. Коммуникации', '4. Сценарии']);
+    for (const n of flows) {
+      for (const w of (n.wires || []).flat()) expect(byId.has(w)).toBe(true);
+      for (const l of n.links || []) {
+        expect(byId.get(l).links).toContain(n.id); // связь записана с обеих сторон
+      }
+      if (n.type === 'function') expect(n.wires).toHaveLength(n.outputs);
+    }
+    expect(new Set(flows.map((n) => n.id)).size).toBe(flows.length);
+  });
+
+  test('код функций компилируется, @include заменён', () => {
+    for (const n of flows.filter((x) => x.type === 'function')) {
+      expect(() => new Function('msg', 'node', 'flow', 'global', 'env', n.func)).not.toThrow();
+      expect(n.func).not.toMatch(/@include/);
+    }
+  });
+
+  test('подписки MQTT динамические, сервер — через websocket-client', () => {
+    const mqttIn = flows.find((n) => n.type === 'mqtt in');
+    expect(mqttIn.inputs).toBe(1);
+    expect(flows.find((n) => n.type === 'websocket-client').path).toBe('ws://127.0.0.1:9200/?id=nodered');
+  });
+});
+
+describe('Инициализация', () => {
+  test('путь к файлу из NR_DEVICES_FILE или по умолчанию', () => {
+    expect(runtime({ NR_DEVICES_FILE: '/x/d.json' }).run('Путь к файлу', {}).result.filename).toBe('/x/d.json');
+    expect(runtime().run('Путь к файлу', {}).result.filename).toBe('/home/webApp/nodered/devices.json');
+  });
+
+  test('пример разбирается без замечаний', () => {
+    const { summary, global } = loaded();
+    expect(summary).toMatchObject({ dID: 'igumen', devices: 4, points: 10, warnings: [] });
+    const nr = global.get('nr');
+    expect(nr.byTopic['zigbee2mqtt/th_living']).toHaveLength(3);
+    expect(nr.points['setpoints|room02|sTemp02'].set).toMatchObject({ topic: 'zigbee2mqtt/trv_boiler/set', field: 'current_heating_setpoint', qos: 1 });
+    expect(nr.devices.relay_lamp.poll).toMatchObject({ topic: 'zigbee2mqtt/relay_lamp/get', intervalMs: 300000 });
+    expect(summary.topics).toEqual(expect.arrayContaining(['stat/pump/POWER', 'tele/pump/SENSOR']));
+  });
+
+  test('ошибочные устройства и точки пропускаются, остальные работают', () => {
+    const { summary, global, parseNode } = loaded({
+      dID: 'd1',
+      devices: [
+        { id: 'a', topic: 'x/a', room: 'room01', points: [
+          { item_name: 'dTemp01' },
+          { item_name: 'dTemp01' },                         // повтор
+          { item_name: 'dX', request: 'bad' },              // request
+          { item_name: 'dY', type: 'float' },               // type
+          { path: 'v' },                                    // нет item_name
+          { item_name: 'xp1', request: 'setpoints', set: { topic: 'x/+/set' } }, // имя без s и + в set
+        ] },
+        { id: 'a', topic: 'x/b' },                          // повтор id
+        { topic: 'x/c' },                                   // нет id
+        { id: 'w', topic: 'x/w/#', room: 'room02', points: [{ item_name: 'dHum01' }] },
+      ],
+    });
+    expect(summary.points).toBe(3);
+    expect(summary.warnings).toHaveLength(8);
+    expect(parseNode.warn).toHaveBeenCalledTimes(8);
+    const nr = global.get('nr');
+    expect(nr.points['setpoints|room01|xp1'].set).toBeNull();
+    expect(nr.wildcards).toEqual([{ topic: 'x/w/#', keys: ['sensors|room02|dHum01'] }]);
+  });
+
+  test('некорректный JSON и отсутствие dID — ошибка, global не меняется', () => {
+    const rt = runtime();
+    const bad = rt.run('Разбор конфигурации', { payload: '{oops' });
+    expect(bad.result).toBeNull();
+    expect(bad.node.error).toHaveBeenCalled();
+    expect(rt.run('Разбор конфигурации', { payload: { dID: '../x', devices: [] } }).result).toBeNull();
+    expect(rt.global.get('nr')).toBeUndefined();
+  });
+});
+
+describe('Коммуникации: MQTT', () => {
+  test('подписки: снять все и подписаться на топики конфигурации', () => {
+    const { run, summary, flowOf } = loaded();
+    const { result } = run('Подписки и регистрация', { payload: summary });
+    expect(result[0][0]).toEqual({ action: 'unsubscribe', topic: true });
+    expect(result[0][1]).toEqual({ action: 'subscribe', topic: summary.topics });
+    expect(result[1]).toBeNull(); // нет связи с сервером — init_ws позже
+    flowOf('3. Коммуникации').set('wsOnline', true);
+    expect(run('Подписки и регистрация', { payload: summary }).result[1].payload).toMatchObject({ type: 'init', request: 'init_ws' });
+  });
+
+  test('предобработка: только известные топики, разбор payload, лимит размера', () => {
+    const { run } = loaded({ dID: 'd1', devices: [
+      { id: 'a', topic: 'x/a', room: 'r', points: [{ item_name: 'dT1' }] },
+      { id: 'w', topic: 'x/+/state', room: 'r', points: [{ item_name: 'dT2' }] },
+    ] });
+    expect(run('Предобработка MQTT', { topic: 'x/zzz', payload: '1' }).result).toBeNull();
+    expect(run('Предобработка MQTT', { topic: 'x/a', payload: Buffer.from(' 21.5 ') }).result)
+      .toMatchObject({ payload: 21.5, keys: ['sensors|r|dT1'] });
+    expect(run('Предобработка MQTT', { topic: 'x/a', payload: '{"t":1}' }).result.payload).toEqual({ t: 1 });
+    expect(run('Предобработка MQTT', { topic: 'x/a', payload: 'ON' }).result.payload).toBe('ON');
+    expect(run('Предобработка MQTT', { topic: 'x/q/state', payload: 'true' }).result).toMatchObject({ payload: true, keys: ['sensors|r|dT2'] });
+    const big = run('Предобработка MQTT', { topic: 'x/a', payload: 'a'.repeat(70000) });
+    expect(big.result).toBeNull();
+    expect(big.node.warn).toHaveBeenCalled();
+    expect(run('Предобработка MQTT', { topic: 'x/a', payload: '{bad' }).result).toBeNull();
+  });
+});
+
+describe('Устройства: нормализация', () => {
+  const mqttMsg = (rt, topic, payload) => rt.run('Предобработка MQTT', { topic, payload: JSON.stringify(payload) }).result;
+
+  test('датчик Zigbee2MQTT → post в формате сервера', () => {
+    const rt = loaded();
+    const out = posts(rt.run('Нормализация', mqttMsg(rt, 'zigbee2mqtt/th_living', { temperature: 21.46, humidity: 40.2, battery: 99, linkquality: 80 })).result);
+    expect(out).toHaveLength(3);
+    expect(out[0]).toEqual({
+      type: 'post', request: 'sensors', name: 'igumen',
+      payload: { room: 'room01', item_name: 'dTemp01', item_value: 21.5, item_type: 'num', title: 'Гостиная', group: '1 этаж' },
+    });
+    expect(rt.flowOf('2. Устройства').get('state').seen.th_living).toBeGreaterThan(0);
+  });
+
+  test('deadband и republishSec', () => {
+    const rt = loaded();
+    const send = (t) => posts(rt.run('Нормализация', mqttMsg(rt, 'zigbee2mqtt/th_living', { temperature: t })).result);
+    expect(send(21.0)).toHaveLength(1);
+    expect(send(21.1)).toHaveLength(0);   // < deadband 0.2
+    expect(send(21.3)).toHaveLength(1);
+    rt.flowOf('2. Устройства').get('state').last['sensors|room01|dTemp01'].ts -= 301000;
+    expect(send(21.3)).toHaveLength(1);   // прошло republishSec
+  });
+
+  test('bool с map, вложенный path, scale/offset', () => {
+    const rt = loaded({ dID: 'd1', devices: [{ id: 'a', topic: 't', room: 'r', points: [
+      { path: 'state', request: 'system', item_name: 'aLamp01', type: 'bool', map: { ON: true, OFF: false } },
+      { path: 'a.b.0', item_name: 'dT1', scale: 0.1, offset: -1, decimals: 1 },
+      { path: 'mode', request: 'system', item_name: 'dMode01', type: 'str' },
+      { path: 'x', item_name: 'dX1' },
+    ] }] });
+    const out = posts(rt.run('Нормализация', mqttMsg(rt, 't', { state: 'ON', a: { b: [215] }, mode: 'heat', x: 'n/a' })).result);
+    expect(out.map((p) => [p.payload.item_name, p.payload.item_value, p.payload.item_type])).toEqual([
+      ['aLamp01', true, 'bool'], ['dT1', 20.5, 'num'], ['dMode01', 'heat', 'str'],
+    ]);
+    expect(out[0].payload.title).toBeUndefined(); // комнаты нет в rooms
+  });
+});
+
+describe('Устройства: команды сервера', () => {
+  const cmd = (request, payload, name = 'igumen') => ({ payload: { type: 'post', request, name, payload } });
+
+  test('уставка ON/OFF (пара aLamp01 ↔ sLamp01) → поле устройства, обратный map', () => {
+    const rt = loaded();
+    const { result } = rt.run('Команда → устройство', cmd('setpoints', { room: 'room01', key: 'Lamp', setKey: 'sLamp01', value: true }));
+    expect(result).toEqual([{ topic: 'zigbee2mqtt/relay_lamp/set', payload: { state: 'ON' }, qos: 1, retain: false }, null]);
+    expect(rt.run('Команда → устройство', cmd('setpoints', { room: 'room01', setKey: 'sLamp01', value: 'OFF' })).result[0].payload).toEqual({ state: 'OFF' });
+    expect(rt.run('Команда → устройство', cmd('system', { room: 'room01', item_name: 'aLamp01', value: true })).result).toBeNull(); // датчик — без set
+  });
+
+  test('реле: состояние уходит и в датчик, и в уставку', () => {
+    const rt = loaded();
+    const msg = rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/relay_lamp', payload: '{"state":"ON"}' }).result;
+    expect(posts(rt.run('Нормализация', msg).result).map((p) => [p.request, p.payload.item_name, p.payload.item_value]))
+      .toEqual([['sensors', 'aLamp01', true], ['setpoints', 'sLamp01', true]]);
+  });
+
+  test('setpoints: setKey, key, room массивом; min/max', () => {
+    const rt = loaded();
+    const a = rt.run('Команда → устройство', cmd('setpoints', { room: ['room02'], key: 'Temp', setKey: 'sTemp02', value: 22.5 })).result;
+    expect(a[0]).toMatchObject({ topic: 'zigbee2mqtt/trv_boiler/set', payload: { current_heating_setpoint: 22.5 } });
+    expect(rt.run('Команда → устройство', cmd('setpoints', { room: 'room02', key: 'Temp02', value: 20 })).result[0].payload)
+      .toEqual({ current_heating_setpoint: 20 });
+    const out = rt.run('Команда → устройство', cmd('setpoints', { room: 'room02', setKey: 'sTemp02', value: 31 }));
+    expect(out.result).toBeNull();
+    expect(out.node.warn).toHaveBeenCalledWith(expect.stringContaining('вне диапазона'));
+  });
+
+  test('set.map и topic без поля (Tasmota)', () => {
+    const rt = loaded();
+    expect(rt.run('Команда → устройство', cmd('system', { room: 'room02', item_name: 'aPump01', value: false })).result[0])
+      .toMatchObject({ topic: 'cmnd/pump/POWER', payload: 'OFF' });
+  });
+
+  test('чужие точки, без set, чужой тип и некорректное значение пропускаются', () => {
+    const rt = loaded();
+    expect(rt.run('Команда → устройство', cmd('system', { room: 'room09', item_name: 'aLamp01', value: true })).result).toBeNull();
+    expect(rt.run('Команда → устройство', cmd('addschedules', { room: 'room01' })).result).toBeNull();
+    const ro = rt.run('Команда → устройство', cmd('system', { room: 'room01', item_name: 'dConnect01', value: true }));
+    expect(ro.result).toBeNull();
+    const noSet = rt.run('Команда → устройство', cmd('sensors', { room: 'room01', item_name: 'dTemp01', value: 1 }));
+    expect(noSet.result).toBeNull();
+    const badBool = rt.run('Команда → устройство', cmd('setpoints', { room: 'room01', setKey: 'sLamp01', value: 'maybe' }));
+    expect(badBool.result).toBeNull();
+    expect(badBool.node.warn).toHaveBeenCalled();
+  });
+
+  test('set.echo и обратный пересчёт scale/offset', () => {
+    const rt = loaded({ dID: 'd1', devices: [{ id: 'a', topic: 't', room: 'r', points: [
+      { request: 'setpoints', item_name: 'sTemp01', scale: 0.1, offset: 0, set: { topic: 'cmd/t', echo: true, qos: 0, retain: true } },
+    ] }] });
+    const [mq, echo] = rt.run('Команда → устройство', cmd('setpoints', { room: 'r', setKey: 'sTemp01', value: 21.5 }, 'd1')).result;
+    expect(mq).toEqual({ topic: 'cmd/t', payload: 215, qos: 0, retain: true });
+    expect(echo.payload.payload).toMatchObject({ item_name: 'sTemp01', item_value: 21.5 });
+    expect(rt.flowOf('2. Устройства').get('state').last['setpoints|r|sTemp01'].value).toBe(21.5);
+  });
+});
+
+describe('Устройства: опрос, связь, переотправка', () => {
+  test('poll раз в intervalSec', () => {
+    const rt = loaded();
+    const first = rt.run('Опрос и связь', {}).result;
+    expect(first[0]).toEqual([{ topic: 'zigbee2mqtt/relay_lamp/get', payload: { state: '' }, qos: 0, retain: false }]);
+    const second = rt.run('Опрос и связь', {}).result;
+    expect(second === null || second[0] === null).toBe(true);
+  });
+
+  test('до первых данных — «ждём данные», а не «на связи»; connectItem не отправляется', () => {
+    const rt = loaded();
+    const dump = () => rt.run('Сводка по устройствам', {}).result.payload.map((d) => d.online);
+    const r = rt.run('Опрос и связь', {});
+    expect(r.result[1]).toBeNull();
+    expect(r.node.status).toHaveBeenLastCalledWith(expect.objectContaining({ fill: 'yellow', text: 'на связи: 0 из 4, ждём данные: 4' }));
+    expect(dump()).toEqual(Array(4).fill('ждём данные'));
+
+    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result);
+    const up = rt.run('Опрос и связь', {});
+    expect(up.result[1][0].payload.payload).toMatchObject({ item_name: 'dConnect01', item_value: true });
+    expect(up.result[2]).toBeNull(); // первое появление — не «восстановлена»
+    expect(up.node.status).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'на связи: 1 из 4, ждём данные: 3' }));
+    expect(dump()[0]).toBe(true);
+  });
+
+  test('нет связи → оповещение и connectItem false; данные снова → «восстановлена» и true', () => {
+    const rt = loaded();
+    const st = () => rt.flowOf('2. Устройства').get('state');
+    rt.run('Опрос и связь', {});
+    st().startedAt -= 3601000; // th_living: timeoutSec 3600
+    const down = rt.run('Опрос и связь', {}).result;
+    expect(down[2].map((m) => m.payload.message)).toEqual(expect.arrayContaining(['Нет связи с устройством «Датчик Гостиная»']));
+    expect(down[1].map((m) => m.payload.payload)).toEqual([expect.objectContaining({ item_name: 'dConnect01', item_value: false })]);
+    expect(rt.run('Опрос и связь', {}).result).toBeNull(); // повторно не оповещает
+
+    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result);
+    const up = rt.run('Опрос и связь', {}).result;
+    expect(up[2][0].payload).toMatchObject({ severity: 'ok', message: 'Связь с устройством «Датчик Гостиная» восстановлена' });
+    expect(up[1][0].payload.payload).toMatchObject({ item_name: 'dConnect01', item_value: true });
+  });
+
+  test('оповещение → message/notify с проверкой полей', () => {
+    const { run } = loaded();
+    expect(run('Оповещение → сервер', { payload: { message: ' Протечка ', severity: 'alarm', level: 2, title: 'Т', extra: 1 } }).result.payload)
+      .toEqual({ type: 'message', request: 'notify', payload: { message: 'Протечка', severity: 'alarm', level: 2, title: 'Т' } });
+    expect(run('Оповещение → сервер', { payload: 'текст' }).result.payload.payload).toEqual({ message: 'текст', severity: 'info', level: 1 });
+    expect(run('Оповещение → сервер', { payload: { message: ' ', severity: 'x' } }).result).toBeNull();
+  });
+
+  test('переотправка последних значений и сброс при новой конфигурации', () => {
+    const rt = loaded();
+    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20,"humidity":50}' }).result);
+    rt.run('Опрос и связь', {});
+    const out = posts(rt.run('Последние значения', {}).result);
+    expect(out.map((p) => p.payload.item_name)).toEqual(['dTemp01', 'dHum01', 'dConnect01']);
+    // перечитали тот же файл — значения и связь сохраняются
+    rt.run('Сброс состояния', {});
+    expect(posts(rt.run('Последние значения', {}).result).map((p) => p.payload.item_name)).toEqual(['dTemp01', 'dHum01', 'dConnect01']);
+    // в новой конфигурации устройства нет — его значения забыты
+    rt.run('Разбор конфигурации', { payload: JSON.stringify({ dID: 'igumen', devices: [{ id: 'x', topic: 'x/y', room: 'room01', points: [{ item_name: 'dX01' }] }] }) });
+    rt.run('Сброс состояния', {});
+    expect(rt.run('Последние значения', {}).result).toBeNull();
+    expect(rt.flowOf('2. Устройства').get('state').seen).toEqual({});
+  });
+
+  test('сводка по устройствам', () => {
+    const rt = loaded();
+    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result);
+    const dump = rt.run('Сводка по устройствам', {}).result.payload;
+    expect(dump[0]).toMatchObject({ id: 'th_living', values: { dTemp01: 20, dHum01: null } });
+    expect(runtime().run('Сводка по устройствам', {}).result.payload).toBe('конфигурация не загружена');
+  });
+});
+
+describe('Коммуникации: брокер из окружения', () => {
+  const connect = (envVars) => runtime(envVars).run('Подключение к MQTT', {});
+
+  test('адрес, порт, логин и пароль из NR_MQTT_*; force — переподключиться', () => {
+    const r = connect({ NR_MQTT_HOST: '192.168.1.89', NR_MQTT_PORT: '1884', NR_MQTT_USER: 'nodered', NR_MQTT_PASSWORD: 'p@ss', NR_MQTT_CLIENTID: 'nr1' });
+    expect(r.result).toEqual({ action: 'connect', broker: { broker: '192.168.1.89', port: 1884, force: true, username: 'nodered', password: 'p@ss', clientid: 'nr1' } });
+    expect(r.node.status).toHaveBeenLastCalledWith(expect.objectContaining({ text: '192.168.1.89:1884, nodered' }));
+    expect(JSON.stringify(r.node.status.mock.calls)).not.toContain('p@ss'); // пароль не в статусе
+  });
+
+  test('по умолчанию 127.0.0.1:1883, без логина (останется логин из узла брокера); неверный порт — ошибка', () => {
+    expect(connect({}).result).toEqual({ action: 'connect', broker: { broker: '127.0.0.1', port: 1883, force: true } });
+    const bad = connect({ NR_MQTT_PORT: 'abc' });
+    expect(bad.result).toBeNull();
+    expect(bad.node.error).toHaveBeenCalled();
+  });
+
+  test('брокер не подключается сам; команда подключения идёт в «MQTT вход» при старте', () => {
+    expect(flows.find((n) => n.type === 'mqtt-broker').autoConnect).toBe(false);
+    const fnNode = flows.find((n) => n.type === 'function' && n.name === 'Подключение к MQTT');
+    expect(byId.get(fnNode.wires[0][0]).type).toBe('mqtt in');
+    expect(flows.find((n) => n.type === 'inject' && n.name === 'Старт MQTT')).toMatchObject({ once: true, wires: [[fnNode.id]] });
+  });
+});
+
+describe('Коммуникации: переподписка MQTT', () => {
+  test('подключение «MQTT вход» → снять все подписки и подписаться на топики конфигурации; только по фронту', () => {
+    const rt = loaded();
+    const status = (fill) => rt.run('Переподписка MQTT', { status: { fill, text: 'x' } }).result;
+    const r = status('green');
+    expect(r[0]).toEqual([
+      { action: 'unsubscribe', topic: true },
+      { action: 'subscribe', topic: rt.global.get('nr').topics },
+    ]);
+    expect(status('green')).toBeNull();   // уже подключены
+    expect(status('red')).toBeNull();     // обрыв
+    expect(status('green')[0]).toHaveLength(2); // снова подключились — подписки заново
+    expect(runtime().run('Переподписка MQTT', { status: { fill: 'green' } }).result).toBeNull(); // нет конфигурации
+  });
+
+  test('узел status смотрит на «MQTT вход» и ведёт в него же', () => {
+    const mqttIn = flows.find((n) => n.type === 'mqtt in');
+    const st = flows.find((n) => n.type === 'status' && n.name === 'Связь с MQTT');
+    expect(st.scope).toEqual([mqttIn.id]);
+    expect(byId.get(st.wires[0][0]).wires[0]).toEqual([mqttIn.id]);
+  });
+});
+
+describe('Коммуникации: сервер', () => {
+  test('разбор входящих: команды, Telegram, прочее; чужой dID и плохой JSON отбрасываются', () => {
+    const { run } = loaded();
+    const m = (o) => run('Разбор сообщений сервера', { payload: JSON.stringify(o) }).result;
+    expect(m({ type: 'post', request: 'system', name: 'igumen', payload: {} })[0].topic).toBe('post/system');
+    expect(m({ type: 'post', request: 'setpoints', name: 'igumen', payload: {} })[0]).not.toBeNull();
+    expect(m({ type: 'message', request: 'telegramIn', name: 'igumen', payload: {} })[1]).not.toBeNull();
+    expect(m({ type: 'post', request: 'addschedules', name: 'igumen', payload: {} })[2]).not.toBeNull();
+    expect(m({ type: 'post', request: 'system', name: 'other', payload: {} })).toBeNull();
+    const bad = run('Разбор сообщений сервера', { payload: 'not json' });
+    expect(bad.result).toBeNull();
+    expect(bad.node.warn).toHaveBeenCalled();
+  });
+
+  test('выход на сервер: без связи — пропуск, со связью — JSON с name = dID', () => {
+    const rt = loaded();
+    const msg = { payload: { type: 'post', request: 'sensors', name: 'evil', payload: { room: 'r' } } };
+    expect(rt.run('Проверка → сервер', msg).result).toBeNull();
+    rt.flowOf('3. Коммуникации').set('wsOnline', true);
+    expect(JSON.parse(rt.run('Проверка → сервер', msg).result.payload)).toEqual({ ...msg.payload, name: 'igumen' });
+    expect(rt.run('Проверка → сервер', { payload: { type: 'auth', request: 'login' } }).result).toBeNull();
+    expect(rt.flowOf('3. Коммуникации').get('wsStats')).toEqual({ sent: 1, dropped: 1 });
+  });
+
+  test('подключение к серверу: init_ws и переотправка только по фронту', () => {
+    const rt = loaded();
+    const status = (fill) => rt.run('Подключение к серверу', { status: { fill, text: 'x' } }).result;
+    const up = status('green');
+    expect(up[0].payload).toEqual({ type: 'init', request: 'init_ws', payload: { source: 'nodered' } });
+    expect(up[1]).toEqual({ topic: 'resend' });
+    expect(status('green')).toBeNull();
+    expect(status('red')).toBeNull();
+    expect(rt.flowOf('3. Коммуникации').get('wsOnline')).toBe(false);
+    expect(status('green')).not.toBeNull();
+    expect(runtime().run('Подключение к серверу', { status: { fill: 'green' } }).result).toBeNull(); // без конфигурации
+  });
+});

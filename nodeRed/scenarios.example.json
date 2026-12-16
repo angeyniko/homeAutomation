@@ -1,0 +1,69 @@
+{
+  "settings": {
+    "tzOffsetMin": 180,
+    "manualOverrideSec": 3600,
+    "maxCommandsPerMin": 6
+  },
+  "scenarios": {
+    "boiler_night": {
+      "title": "Котельная: ночью экономия",
+      "priority": 50,
+      "when": { "time": { "from": "23:00", "to": "06:00" } },
+      "then": [{ "set": { "room": "room02", "item": "sTemp02" }, "value": 16 }],
+      "else": [{ "set": { "room": "room02", "item": "sTemp02" }, "value": 21 }]
+    },
+    "lamp_evening": {
+      "title": "Гостиная: свет вечером по будням",
+      "when": {
+        "all": [
+          { "time": { "from": "18:00", "to": "23:30" } },
+          { "days": [1, 2, 3, 4, 5] }
+        ]
+      },
+      "then": [{ "set": { "room": "room01", "item": "sLamp01" }, "value": true }],
+      "else": [{ "set": { "room": "room01", "item": "sLamp01" }, "value": false }],
+      "options": { "manualOverrideSec": 7200 }
+    },
+    "pump_protect": {
+      "title": "Насос: защита",
+      "priority": 90,
+      "when": {
+        "any": [
+          { "point": { "room": "room02", "item": "dPower01" }, "op": "gt", "value": 1500, "forSec": 30 },
+          { "point": { "room": "room02", "item": "dVoltage01" }, "op": "outside", "value": 190, "value2": 250, "forSec": 10 }
+        ]
+      },
+      "then": [
+        { "set": { "room": "room02", "item": "aPump01" }, "value": false },
+        { "notify": "Насос отключён защитой: мощность или напряжение вне нормы", "severity": "alarm" }
+      ],
+      "else": [
+        { "notify": "Параметры насоса в норме", "severity": "ok" }
+      ],
+      "options": { "minOnSec": 600, "repeatSec": 60, "manualOverrideSec": 0 }
+    },
+    "pump_heat": {
+      "title": "Насос: подогрев котельной (кроме лета)",
+      "mode": "test",
+      "priority": 40,
+      "when": {
+        "all": [
+          {
+            "point": { "room": "room02", "item": "dTemp02" }, "op": "lt",
+            "valueFrom": { "room": "room02", "item": "sTemp02", "offset": -0.5 }, "hysteresis": 1
+          },
+          { "not": { "dates": { "from": "05-15", "to": "09-15" } } }
+        ]
+      },
+      "then": [{ "set": { "room": "room02", "item": "aPump01" }, "value": true }],
+      "else": [{ "set": { "room": "room02", "item": "aPump01" }, "value": false }],
+      "options": { "minOnSec": 300, "minOffSec": 300, "onUnknown": "else" }
+    },
+    "living_sensor_silent": {
+      "title": "Гостиная: датчик молчит",
+      "when": { "point": { "room": "room01", "item": "dTemp01" }, "op": "stale", "sec": 3600 },
+      "then": [{ "notify": "Датчик в гостиной не присылает данные больше часа", "severity": "warning" }],
+      "else": [{ "notify": "Датчик в гостиной снова на связи", "severity": "ok" }]
+    }
+  }
+}

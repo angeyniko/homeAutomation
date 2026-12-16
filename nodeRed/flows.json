@@ -1,0 +1,1448 @@
+[
+  {
+    "id": "11ec2adae2a37d7c",
+    "type": "websocket-client",
+    "path": "ws://127.0.0.1:9200/?id=nodered",
+    "tls": "",
+    "wholemsg": "false",
+    "hb": "30",
+    "subprotocol": "",
+    "headers": []
+  },
+  {
+    "id": "704c75c613eb76fa",
+    "type": "mqtt-broker",
+    "name": "MQTT брокер",
+    "broker": "127.0.0.1",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": false,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "88d7216a65142551",
+    "type": "tab",
+    "label": "1. Инициализация",
+    "disabled": false,
+    "info": "Чтение конфигурации устройств (devices.json) в global \"nr\". Подробно — README.md."
+  },
+  {
+    "id": "2e3e4c5cf2aaae9d",
+    "type": "comment",
+    "z": "88d7216a65142551",
+    "name": "Инициализация устройств",
+    "x": 170,
+    "y": 40,
+    "info": "Файл: env NR_DEVICES_FILE, по умолчанию /home/webApp/nodered/devices.json.\nЧитается при старте и по кнопке. Результат — global \"nr\", сводка уходит в «Устройства» и «Коммуникации».\nОшибки файла — в панели отладки и в статусе узла «Разбор конфигурации».",
+    "wires": []
+  },
+  {
+    "id": "936a6b29515f611c",
+    "type": "inject",
+    "z": "88d7216a65142551",
+    "name": "Старт / перечитать",
+    "x": 150,
+    "y": 100,
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "wires": [
+      [
+        "3ebcc9026979468f"
+      ]
+    ]
+  },
+  {
+    "id": "3ebcc9026979468f",
+    "type": "function",
+    "z": "88d7216a65142551",
+    "name": "Путь к файлу",
+    "x": 350,
+    "y": 100,
+    "func": "// Путь к файлу конфигурации устройств: переменная окружения NR_DEVICES_FILE\n// (settings.js → process.env или окружение службы), иначе путь по умолчанию.\nmsg.filename = env.get('NR_DEVICES_FILE') || '/home/webApp/nodered/devices.json';\nnode.status({ fill: 'blue', shape: 'dot', text: msg.filename });\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "328b5988ba0b37b2"
+      ]
+    ]
+  },
+  {
+    "id": "328b5988ba0b37b2",
+    "type": "file in",
+    "z": "88d7216a65142551",
+    "name": "Чтение devices.json",
+    "x": 560,
+    "y": 100,
+    "filename": "",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "utf8",
+    "allProps": false,
+    "wires": [
+      [
+        "32187ada6667edc9"
+      ]
+    ]
+  },
+  {
+    "id": "32187ada6667edc9",
+    "type": "function",
+    "z": "88d7216a65142551",
+    "name": "Разбор конфигурации",
+    "x": 790,
+    "y": 100,
+    "func": "// Разбор devices.json → global 'nr' (формат — README.md, раздел 3).\n// Неверное устройство или точка пропускаются с предупреждением, остальные работают.\n// global 'nr' = { dID, rooms, devices: {id: устройство}, points: {ключ: точка},\n//                 byTopic: {топик: [ключи]}, wildcards: [{topic, keys}], topics: [...], loadedAt }\n// Выход — сводка { dID, devices, points, topics, warnings } для потоков «Устройства» и «Коммуникации».\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n\nconst DID_RE = /^[A-Za-z0-9_-]{1,64}$/;\nconst NAME_RE = /^[^\\s|]{1,64}$/;\nconst REQUESTS = ['sensors', 'setpoints', 'system'];\nconst TYPES = ['num', 'bool', 'str'];\nconst ITEM_TYPES = { num: 'num', bool: 'bool', str: 'str' };\n\nconst warnings = [];\nconst num = (v, d) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);\n\nlet cfg = msg.payload;\nif (typeof cfg === 'string' || Buffer.isBuffer(cfg)) {\n  try {\n    cfg = JSON.parse(cfg.toString());\n  } catch (e) {\n    node.status({ fill: 'red', shape: 'ring', text: 'ошибка JSON' });\n    node.error(`devices.json: некорректный JSON (${e.message})`, msg);\n    return null;\n  }\n}\nif (!cfg || typeof cfg !== 'object' || !DID_RE.test(String(cfg.dID || ''))) {\n  node.status({ fill: 'red', shape: 'ring', text: 'нет dID' });\n  node.error('devices.json: dID обязателен (латиница, цифры, _ и -, до 64 символов)', msg);\n  return null;\n}\n\nconst defaults = cfg.defaults || {};\nconst rooms = cfg.rooms && typeof cfg.rooms === 'object' ? cfg.rooms : {};\nconst devices = {};\nconst points = {};\nconst byTopic = {};\nconst wildcards = [];\nconst hasWildcard = (t) => /[+#]/.test(t);\n\nfunction addTopic(topic, key) {\n  if (hasWildcard(topic)) {\n    let w = wildcards.find((x) => x.topic === topic);\n    if (!w) wildcards.push(w = { topic, keys: [] });\n    w.keys.push(key);\n  } else {\n    (byTopic[topic] = byTopic[topic] || []).push(key);\n  }\n}\n\nfunction normSet(set, topic, where) {\n  if (!set) return null;\n  const s = set === true ? {} : set;\n  const t = s.topic || `${topic}/set`;\n  if (hasWildcard(t)) {\n    warnings.push(`${where}: в set.topic нельзя + и # — запись отключена`);\n    return null;\n  }\n  return {\n    topic: t,\n    field: s.field === undefined ? null : s.field,\n    map: s.map && typeof s.map === 'object' ? s.map : null,\n    qos: [0, 1, 2].includes(s.qos) ? s.qos : 1,\n    retain: s.retain === true,\n    echo: s.echo === true,\n  };\n}\n\nfunction normPoll(poll, topic, where) {\n  if (!poll) return null;\n  const t = poll.topic || `${topic}/get`;\n  if (hasWildcard(t)) {\n    warnings.push(`${where}: в poll.topic нельзя + и # — опрос отключён`);\n    return null;\n  }\n  return { topic: t, payload: poll.payload === undefined ? '' : poll.payload, intervalMs: Math.max(5, num(poll.intervalSec, 60)) * 1000 };\n}\n\n(Array.isArray(cfg.devices) ? cfg.devices : []).forEach((d, i) => {\n  const where = `устройство ${d && d.id ? d.id : `#${i + 1}`}`;\n  if (!d || typeof d !== 'object' || !d.id || !d.topic) {\n    warnings.push(`${where}: нужны id и topic — пропущено`);\n    return;\n  }\n  if (devices[d.id]) {\n    warnings.push(`${where}: повтор id — пропущено`);\n    return;\n  }\n  const dev = {\n    id: String(d.id),\n    title: d.title || String(d.id),\n    topic: String(d.topic),\n    room: d.room,\n    poll: normPoll(d.poll, String(d.topic), where),\n    timeoutMs: Math.max(0, num(d.timeoutSec !== undefined ? d.timeoutSec : defaults.timeoutSec, 0)) * 1000,\n    notifyOffline: (d.notifyOffline !== undefined ? d.notifyOffline : defaults.notifyOffline) !== false,\n    connectItem: d.connectItem && NAME_RE.test(d.connectItem) ? d.connectItem : null,\n    points: [],\n  };\n  if (dev.connectItem && !dev.room) {\n    warnings.push(`${where}: connectItem без room — не используется`);\n    dev.connectItem = null;\n  }\n\n  (Array.isArray(d.points) ? d.points : []).forEach((p, j) => {\n    const pw = `${where}, точка ${p && p.item_name ? p.item_name : `#${j + 1}`}`;\n    if (!p || typeof p !== 'object') {\n      warnings.push(`${pw}: не объект — пропущено`);\n      return;\n    }\n    const request = p.request || 'sensors';\n    const room = p.room || dev.room;\n    const type = p.type || 'num';\n    if (!REQUESTS.includes(request)) return warnings.push(`${pw}: request должен быть ${REQUESTS.join(', ')} — пропущено`);\n    if (!room || !NAME_RE.test(room)) return warnings.push(`${pw}: нет room — пропущено`);\n    if (!p.item_name || !NAME_RE.test(p.item_name)) return warnings.push(`${pw}: нет item_name — пропущено`);\n    if (!TYPES.includes(type)) return warnings.push(`${pw}: type должен быть ${TYPES.join(', ')} — пропущено`);\n    if (request === 'setpoints' && !/^s/.test(p.item_name)) {\n      warnings.push(`${pw}: имя уставки начинается с «s» (sTemp01) — иначе приложение не найдёт её`);\n    }\n    const key = itemKey(request, room, p.item_name);\n    if (points[key]) return warnings.push(`${pw}: повтор ${key} — пропущено`);\n\n    const topic = String(p.topic || dev.topic);\n    const scale = num(p.scale, 1) || 1;\n    const point = {\n      key,\n      device: dev.id,\n      request,\n      room,\n      item_name: p.item_name,\n      type,\n      itemType: ITEM_TYPES[type],\n      topic,\n      path: p.path === undefined ? null : p.path,\n      map: p.map && typeof p.map === 'object' ? p.map : null,\n      scale,\n      offset: num(p.offset, 0),\n      decimals: p.decimals === undefined ? null : Math.max(0, Math.min(6, Math.trunc(num(p.decimals, 0)))),\n      deadband: Math.max(0, num(p.deadband !== undefined ? p.deadband : defaults.deadband, 0)),\n      republishMs: Math.max(0, num(p.republishSec !== undefined ? p.republishSec : defaults.republishSec, 300)) * 1000,\n      min: num(p.min, null),\n      max: num(p.max, null),\n      set: normSet(p.set, topic, pw),\n    };\n    points[key] = point;\n    dev.points.push(key);\n    addTopic(topic, key);\n  });\n\n  if (!dev.points.length) warnings.push(`${where}: нет точек`);\n  devices[dev.id] = dev;\n});\n\nconst topics = [...Object.keys(byTopic), ...wildcards.map((w) => w.topic)];\nconst nr = { dID: cfg.dID, rooms, devices, points, byTopic, wildcards, topics, loadedAt: Date.now() };\nglobal.set('nr', nr);\n\nwarnings.forEach((w) => node.warn(w));\nconst summary = {\n  dID: nr.dID,\n  devices: Object.keys(devices).length,\n  points: Object.keys(points).length,\n  topics,\n  warnings,\n};\nnode.status({\n  fill: warnings.length ? 'yellow' : 'green',\n  shape: 'dot',\n  text: `${nr.dID}: устройств ${summary.devices}, точек ${summary.points}${warnings.length ? `, замечаний ${warnings.length}` : ''}`,\n});\nreturn { topic: 'config', payload: summary };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "b348004b9c0d82a5",
+        "5e9f16b71d911aa4"
+      ]
+    ]
+  },
+  {
+    "id": "b348004b9c0d82a5",
+    "type": "link out",
+    "z": "88d7216a65142551",
+    "name": "Новая конфигурация",
+    "x": 995,
+    "y": 80,
+    "mode": "link",
+    "links": [
+      "74e5f76eb3f3f4e0",
+      "821197bf621a0581",
+      "198cc8c3dacdb7e4"
+    ],
+    "wires": []
+  },
+  {
+    "id": "5e9f16b71d911aa4",
+    "type": "debug",
+    "z": "88d7216a65142551",
+    "name": "Сводка",
+    "x": 990,
+    "y": 130,
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "c3f1299127cdebc3",
+    "type": "catch",
+    "z": "88d7216a65142551",
+    "name": "Ошибки вкладки",
+    "x": 140,
+    "y": 180,
+    "scope": null,
+    "uncaught": false,
+    "wires": [
+      [
+        "393d05ab41f8f8f4"
+      ]
+    ]
+  },
+  {
+    "id": "393d05ab41f8f8f4",
+    "type": "debug",
+    "z": "88d7216a65142551",
+    "name": "Ошибки",
+    "x": 330,
+    "y": 180,
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "5aa365953b7f2bcb",
+    "type": "tab",
+    "label": "2. Устройства",
+    "disabled": false,
+    "info": "Данные устройств → стандартный формат сервера; команды сервера → устройства; опрос и контроль связи."
+  },
+  {
+    "id": "ef1f0f6e1271c167",
+    "type": "comment",
+    "z": "5aa365953b7f2bcb",
+    "name": "Опрос устройств и нормализация",
+    "x": 190,
+    "y": 40,
+    "info": "MQTT → точки devices.json → post { room, item_name, item_value, item_type } на сервер.\nОтправляется только изменение (deadband) и раз в republishSec.\nКоманды setpoints/system с сервера → set.topic устройства.",
+    "wires": []
+  },
+  {
+    "id": "570879f075a4ef26",
+    "type": "link out",
+    "z": "5aa365953b7f2bcb",
+    "name": "→ В сервер",
+    "x": 725,
+    "y": 160,
+    "mode": "link",
+    "links": [
+      "fa01bb3242918948"
+    ],
+    "wires": []
+  },
+  {
+    "id": "2e188ac91e969f8c",
+    "type": "link out",
+    "z": "5aa365953b7f2bcb",
+    "name": "→ В MQTT",
+    "x": 725,
+    "y": 220,
+    "mode": "link",
+    "links": [
+      "8299a4c9b33a41b5"
+    ],
+    "wires": []
+  },
+  {
+    "id": "e4c613fbe55f78ec",
+    "type": "link out",
+    "z": "5aa365953b7f2bcb",
+    "name": "→ Оповещение",
+    "x": 725,
+    "y": 320,
+    "mode": "link",
+    "links": [
+      "42f26526f5945e7c"
+    ],
+    "wires": []
+  },
+  {
+    "id": "8c105fb0fa970067",
+    "type": "link in",
+    "z": "5aa365953b7f2bcb",
+    "name": "Данные MQTT",
+    "x": 135,
+    "y": 100,
+    "links": [
+      "c49f976bd82bfa97"
+    ],
+    "wires": [
+      [
+        "ef01c9fb6e7b5756"
+      ]
+    ]
+  },
+  {
+    "id": "66f49af97a78115c",
+    "type": "link out",
+    "z": "5aa365953b7f2bcb",
+    "name": "→ Значения для сценариев",
+    "x": 725,
+    "y": 100,
+    "mode": "link",
+    "links": [
+      "6f51193704d5d705"
+    ],
+    "wires": []
+  },
+  {
+    "id": "ef01c9fb6e7b5756",
+    "type": "function",
+    "z": "5aa365953b7f2bcb",
+    "name": "Нормализация",
+    "x": 380,
+    "y": 100,
+    "func": "// Данные устройства (MQTT) → стандартные post для сервера.\n// Вход: { topic, payload (объект, число или строка), keys: [ключи точек этого топика] } от «Коммуникаций».\n// Для каждой точки: значение по path → map → тип (num: ×scale +offset, decimals) →\n// отправка, если значение изменилось больше deadband или прошло republishSec с прошлой отправки.\n// Выход 1: массив post (по одному сообщению на точку) → «В сервер».\n// Выход 2: все значения сообщения без deadband { topic: 'values', payload: [{ key, value }], ts } →\n// движок сценариев (ему нужны текущие значения и время последних данных).\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n\nconst nr = global.get('nr');\nif (!nr || !Array.isArray(msg.keys)) return null;\nconst st = getState();\nconst now = Date.now();\nconst out = [];\nconst values = [];\n\nfunction convert(point, raw) {\n  let v = raw;\n  if (point.map) {\n    const k = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v);\n    if (Object.prototype.hasOwnProperty.call(point.map, k)) v = point.map[k];\n  }\n  if (v === null || v === undefined) return undefined;\n  if (point.type === 'bool') {\n    const b = toBool(v);\n    return b === null ? undefined : b;\n  }\n  if (point.type === 'num') {\n    if (v === '' || typeof v === 'object') return undefined;\n    let n = typeof v === 'boolean' ? Number(v) : Number(v);\n    if (!Number.isFinite(n)) return undefined;\n    n = n * point.scale + point.offset;\n    if (point.decimals !== null) n = Number(n.toFixed(point.decimals));\n    return n;\n  }\n  return typeof v === 'object' ? JSON.stringify(v) : String(v);\n}\n\nfunction changed(point, value, last) {\n  if (!last) return true;\n  if (point.republishMs > 0 && now - last.ts >= point.republishMs) return true;\n  if (point.type === 'num' && typeof last.value === 'number') {\n    return point.deadband > 0 ? Math.abs(value - last.value) >= point.deadband : value !== last.value;\n  }\n  return value !== last.value;\n}\n\nfor (const key of msg.keys) {\n  const point = nr.points[key];\n  if (!point) continue;\n  st.seen[point.device] = now;\n  const value = convert(point, getPath(msg.payload, point.path));\n  if (value === undefined) continue;\n  values.push({ key, value });\n  if (!changed(point, value, st.last[key])) continue;\n  st.last[key] = { value, ts: now };\n  out.push({ payload: postFor(nr, point, value) });\n}\n\nconst toScenarios = values.length ? { topic: 'values', payload: values, ts: now } : null;\nif (!out.length) return [null, toScenarios];\nnode.status({ fill: 'green', shape: 'dot', text: `${new Date(now).toLocaleTimeString('ru-RU')} → ${out.length}` });\nreturn [out, toScenarios];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "570879f075a4ef26"
+      ],
+      [
+        "66f49af97a78115c"
+      ]
+    ]
+  },
+  {
+    "id": "37ffc117f8472ac6",
+    "type": "link in",
+    "z": "5aa365953b7f2bcb",
+    "name": "Команды сервера",
+    "x": 135,
+    "y": 220,
+    "links": [
+      "2dca76f85d78c2c5",
+      "c7c93ed655497f6c"
+    ],
+    "wires": [
+      [
+        "30b0a7e4eb71789b"
+      ]
+    ]
+  },
+  {
+    "id": "30b0a7e4eb71789b",
+    "type": "function",
+    "z": "5aa365953b7f2bcb",
+    "name": "Команда → устройство",
+    "x": 400,
+    "y": 220,
+    "func": "// Команда с сервера (post setpoints / system от приложения или Telegram-бота) → MQTT устройства.\n// Вход: msg.payload — сообщение сервера { type: 'post', request, name, payload }.\n//   setpoints: payload { room, key: 'Temp', setKey: 'sTemp01', value }\n//   system:    payload { room, item_name, value, value_type }\n// Точка ищется по request|room|item_name; чужие точки (Modbus, без записи) пропускаются.\n// Значение: проверка min/max → обратный пересчёт (−offset, ÷scale) → set.map (или обратный map) →\n// set.field ? { [field]: значение } : значение.\n// Выход 1 → «В MQTT»; выход 2 → «В сервер» (только set.echo: устройство не присылает состояние само).\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n\nconst nr = global.get('nr');\nconst m = msg.payload;\nif (!nr || !m || typeof m !== 'object' || m.type !== 'post') return null;\nif (m.request !== 'setpoints' && m.request !== 'system') return null;\n\nconst p = m.payload || {};\nconst room = firstOf(p.room);\nconst item = m.request === 'setpoints'\n  ? (p.setKey || p.item_name || (p.key !== undefined ? `s${p.key}` : null))\n  : (p.item_name || p.key || null);\nconst point = nr.points[itemKey(m.request, room, item)];\nif (!point) return null;\n\nconst where = `${point.device}/${point.item_name}`;\nif (!point.set) {\n  node.warn(`${where}: запись не настроена (нет set) — команда пропущена`);\n  return null;\n}\n\nlet value = p.value !== undefined ? p.value : p.item_value;\nif (point.type === 'bool') {\n  value = toBool(value);\n  if (value === null) {\n    node.warn(`${where}: ожидается ON/OFF, получено ${JSON.stringify(p.value)}`);\n    return null;\n  }\n} else if (point.type === 'num') {\n  value = Number(value);\n  if (!Number.isFinite(value)) {\n    node.warn(`${where}: ожидается число, получено ${JSON.stringify(p.value)}`);\n    return null;\n  }\n  if ((point.min !== null && value < point.min) || (point.max !== null && value > point.max)) {\n    node.warn(`${where}: ${value} вне диапазона ${point.min ?? '…'}..${point.max ?? '…'} — команда пропущена`);\n    return null;\n  }\n}\n\n// Значение для устройства\nlet raw = value;\nif (point.type === 'num') {\n  raw = (value - point.offset) / point.scale;\n  if (point.decimals !== null) raw = Number(raw.toFixed(point.decimals));\n}\nif (point.set.map) {\n  if (Object.prototype.hasOwnProperty.call(point.set.map, String(raw))) raw = point.set.map[String(raw)];\n} else if (point.map) {\n  // Обратный map: {\"ON\": true, \"OFF\": false} → true ↦ \"ON\"\n  const back = Object.keys(point.map).find((k) => point.map[k] === raw);\n  if (back !== undefined) raw = back;\n}\nconst payload = point.set.field ? { [point.set.field]: raw } : raw;\n\nconst mqttMsg = { topic: point.set.topic, payload, qos: point.set.qos, retain: point.set.retain };\nlet echo = null;\nif (point.set.echo) {\n  getState().last[point.key] = { value, ts: Date.now() };\n  echo = { payload: postFor(nr, point, value) };\n}\nnode.status({ fill: 'blue', shape: 'dot', text: `${where} ← ${JSON.stringify(raw)}` });\nreturn [mqttMsg, echo];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "2e188ac91e969f8c"
+      ],
+      [
+        "570879f075a4ef26"
+      ]
+    ]
+  },
+  {
+    "id": "cd8e219d46e7ad6d",
+    "type": "inject",
+    "z": "5aa365953b7f2bcb",
+    "name": "Таймер 5 с",
+    "x": 140,
+    "y": 290,
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "2",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "wires": [
+      [
+        "4408c5f7980b8710"
+      ]
+    ]
+  },
+  {
+    "id": "4408c5f7980b8710",
+    "type": "function",
+    "z": "5aa365953b7f2bcb",
+    "name": "Опрос и связь",
+    "x": 380,
+    "y": 290,
+    "func": "// Таймер потока «Устройства» (раз в 5 с): опрос устройств и контроль связи.\n//   poll        — запрос состояния (poll.topic, poll.payload) раз в poll.intervalSec;\n//   «на связи» — только после первых данных устройства; до них — «ждём данные»;\n//   timeoutSec  — нет данных дольше → «нет связи» (оповещение, connectItem = false);\n//                 данные снова пошли → «связь восстановлена» (connectItem = true).\n// Выход 1 → «В MQTT»; выход 2 → «В сервер» (connectItem); выход 3 → «Оповещение».\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n\nconst nr = global.get('nr');\nif (!nr) return null;\nconst st = getState();\nconst now = Date.now();\nconst toMqtt = [];\nconst toServer = [];\nconst toNotify = [];\n\nfunction connectPost(dev, online) {\n  return {\n    payload: postFor(nr, { request: 'system', room: dev.room, item_name: dev.connectItem, itemType: 'bool' }, online),\n  };\n}\n\nlet offlineCount = 0;\nlet waitCount = 0;\nfor (const dev of Object.values(nr.devices)) {\n  if (dev.poll && now - (st.polled[dev.id] || 0) >= dev.poll.intervalMs) {\n    st.polled[dev.id] = now;\n    toMqtt.push({ topic: dev.poll.topic, payload: dev.poll.payload, qos: 0, retain: false });\n  }\n\n  if (dev.timeoutMs > 0) {\n    const silent = now - (st.seen[dev.id] || st.startedAt) > dev.timeoutMs;\n    const state = st.offline[dev.id]; // undefined — ещё не определено\n    if (silent && state !== true) {\n      st.offline[dev.id] = true;\n      if (dev.notifyOffline) {\n        toNotify.push({ payload: { severity: 'warning', title: 'Нет связи', message: `Нет связи с устройством «${dev.title}»`, room: dev.room || '' } });\n      }\n      if (dev.connectItem) toServer.push(connectPost(dev, false));\n    } else if (!silent && st.seen[dev.id] && state !== false) {\n      st.offline[dev.id] = false;\n      if (state === true && dev.notifyOffline) {\n        toNotify.push({ payload: { severity: 'ok', title: 'Связь восстановлена', message: `Связь с устройством «${dev.title}» восстановлена`, room: dev.room || '' } });\n      }\n      if (dev.connectItem) toServer.push(connectPost(dev, true));\n    }\n  } else if (dev.connectItem && st.seen[dev.id] && st.offline[dev.id] !== false) {\n    // Без контроля связи: «на связи» после первых данных\n    st.offline[dev.id] = false;\n    toServer.push(connectPost(dev, true));\n  }\n  if (st.offline[dev.id] === true) offlineCount++;\n  else if (!st.seen[dev.id]) waitCount++;\n}\n\nconst total = Object.keys(nr.devices).length;\nnode.status({\n  fill: offlineCount || waitCount ? 'yellow' : 'green',\n  shape: 'dot',\n  text: [`на связи: ${total - offlineCount - waitCount} из ${total}`]\n    .concat(waitCount ? `ждём данные: ${waitCount}` : [], offlineCount ? `нет связи: ${offlineCount}` : []).join(', '),\n});\nif (!toMqtt.length && !toServer.length && !toNotify.length) return null;\nreturn [toMqtt.length ? toMqtt : null, toServer.length ? toServer : null, toNotify.length ? toNotify : null];\n",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "2e188ac91e969f8c"
+      ],
+      [
+        "570879f075a4ef26"
+      ],
+      [
+        "e4c613fbe55f78ec"
+      ]
+    ]
+  },
+  {
+    "id": "bd217ee7cf0b1ca7",
+    "type": "link in",
+    "z": "5aa365953b7f2bcb",
+    "name": "Переотправить всё",
+    "x": 135,
+    "y": 380,
+    "links": [
+      "f9efd6ed781ed0b1"
+    ],
+    "wires": [
+      [
+        "620fc3a5cafb0a9d"
+      ]
+    ]
+  },
+  {
+    "id": "620fc3a5cafb0a9d",
+    "type": "function",
+    "z": "5aa365953b7f2bcb",
+    "name": "Последние значения",
+    "x": 390,
+    "y": 380,
+    "func": "// Повторная отправка всех последних значений (после подключения к серверу:\n// пока связи не было, данные не доходили). Сбрасывает отметки republish.\n// Выход → «В сервер».\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n\nconst nr = global.get('nr');\nif (!nr) return null;\nconst st = getState();\nconst now = Date.now();\nconst out = [];\nfor (const [key, last] of Object.entries(st.last)) {\n  const point = nr.points[key];\n  if (!point) continue;\n  last.ts = now;\n  out.push({ payload: postFor(nr, point, last.value) });\n}\nfor (const dev of Object.values(nr.devices)) {\n  if (dev.connectItem && st.offline[dev.id] !== undefined) {\n    out.push({ payload: postFor(nr, { request: 'system', room: dev.room, item_name: dev.connectItem, itemType: 'bool' }, !st.offline[dev.id]) });\n  }\n}\nnode.status({ fill: 'blue', shape: 'dot', text: `переотправлено: ${out.length}` });\nreturn out.length ? [out] : null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "570879f075a4ef26"
+      ]
+    ]
+  },
+  {
+    "id": "74e5f76eb3f3f4e0",
+    "type": "link in",
+    "z": "5aa365953b7f2bcb",
+    "name": "Новая конфигурация",
+    "x": 135,
+    "y": 440,
+    "links": [
+      "b348004b9c0d82a5"
+    ],
+    "wires": [
+      [
+        "e1561a832ac5a6bc"
+      ]
+    ]
+  },
+  {
+    "id": "e1561a832ac5a6bc",
+    "type": "function",
+    "z": "5aa365953b7f2bcb",
+    "name": "Сброс состояния",
+    "x": 380,
+    "y": 440,
+    "func": "// Новая конфигурация устройств → состояние потока «Устройства» под неё.\n// Значения точек и отметки связи устройств, которые остались в devices.json, сохраняются:\n// иначе после перечитывания файла датчик с редкими сообщениями (раз в 10 минут) показывал бы\n// «ждём данные» до следующего сообщения. Удалённые точки и устройства забываются.\nconst nr = global.get('nr');\nconst old = flow.get('state') || {};\nconst keep = (obj, alive) => Object.fromEntries(Object.entries(obj || {}).filter(([k]) => alive(k)));\nconst point = (k) => Boolean(nr && nr.points[k]);\nconst device = (id) => Boolean(nr && nr.devices[id]);\nconst st = {\n  last: keep(old.last, point),\n  seen: keep(old.seen, device),\n  offline: keep(old.offline, device),\n  polled: keep(old.polled, device),\n  startedAt: Date.now(),\n};\nflow.set('state', st);\nconst kept = Object.keys(st.last).length;\nnode.status({ fill: 'grey', shape: 'dot', text: `обновлено ${new Date().toLocaleTimeString('ru-RU')}, сохранено значений ${kept}` });\nreturn null;\n",
+    "outputs": 0,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": []
+  },
+  {
+    "id": "d30bffb94d5cc147",
+    "type": "inject",
+    "z": "5aa365953b7f2bcb",
+    "name": "Состояние",
+    "x": 130,
+    "y": 500,
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "0.5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "wires": [
+      [
+        "94cd2c6de31930b0"
+      ]
+    ]
+  },
+  {
+    "id": "94cd2c6de31930b0",
+    "type": "function",
+    "z": "5aa365953b7f2bcb",
+    "name": "Сводка по устройствам",
+    "x": 380,
+    "y": 500,
+    "func": "// Кнопка «Состояние»: сводка по устройствам в панель отладки\n// (на связи ли — или «ждём данные», если сообщений ещё не было; когда были данные, последние значения точек).\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n\nconst nr = global.get('nr');\nif (!nr) {\n  msg.payload = 'конфигурация не загружена';\n  return msg;\n}\nconst st = getState();\nconst fmt = (ts) => (ts ? new Date(ts).toLocaleString('ru-RU') : '—');\nmsg.payload = Object.values(nr.devices).map((dev) => ({\n  id: dev.id,\n  title: dev.title,\n  online: st.offline[dev.id] === true ? false : (st.seen[dev.id] ? true : 'ждём данные'),\n  lastSeen: fmt(st.seen[dev.id]),\n  values: Object.fromEntries(dev.points.map((k) => [nr.points[k].item_name, st.last[k] ? st.last[k].value : null])),\n}));\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "efafb6b083254629"
+      ]
+    ]
+  },
+  {
+    "id": "efafb6b083254629",
+    "type": "debug",
+    "z": "5aa365953b7f2bcb",
+    "name": "Устройства",
+    "x": 600,
+    "y": 500,
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "fc9307dfb2302369",
+    "type": "catch",
+    "z": "5aa365953b7f2bcb",
+    "name": "Ошибки вкладки",
+    "x": 140,
+    "y": 560,
+    "scope": null,
+    "uncaught": false,
+    "wires": [
+      [
+        "65a5ca9e07b85ab0"
+      ]
+    ]
+  },
+  {
+    "id": "65a5ca9e07b85ab0",
+    "type": "debug",
+    "z": "5aa365953b7f2bcb",
+    "name": "Ошибки",
+    "x": 330,
+    "y": 560,
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "46ad5060754e7e9f",
+    "type": "tab",
+    "label": "3. Коммуникации",
+    "disabled": false,
+    "info": "Подключения к серверу (WebSocket) и MQTT-брокеру, предобработка входящих, передача в другие вкладки."
+  },
+  {
+    "id": "c655a03b1d58c5e0",
+    "type": "comment",
+    "z": "46ad5060754e7e9f",
+    "name": "Управление коммуникациями",
+    "x": 170,
+    "y": 40,
+    "info": "Сервер: ws://127.0.0.1:9200 (WSR_PORT_IN), после подключения — init/init_ws и переотправка значений.\nMQTT: брокер — из переменных окружения NR_MQTT_HOST, NR_MQTT_PORT, NR_MQTT_USER, NR_MQTT_PASSWORD (узел «Подключение к MQTT»).\nMQTT: подписки на топики из devices.json (динамические): при перечитывании файла и при каждом подключении «MQTT вход» к брокеру.\nВсе сообщения на сервер проходят «Проверка → сервер».\nСвоя логика: оповещение — в link in «Оповещение» ({ message, severity }).",
+    "wires": []
+  },
+  {
+    "id": "bdecf77a4372b7d3",
+    "type": "websocket in",
+    "z": "46ad5060754e7e9f",
+    "name": "WS сервер (вход)",
+    "x": 140,
+    "y": 100,
+    "server": "",
+    "client": "11ec2adae2a37d7c",
+    "wires": [
+      [
+        "c839d5e4d66cef0c"
+      ]
+    ]
+  },
+  {
+    "id": "c839d5e4d66cef0c",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Разбор сообщений сервера",
+    "x": 390,
+    "y": 100,
+    "func": "// Входящие с сервера (WebSocket) → разбор и маршрутизация.\n// Выход 1 → «Команды сервера» (post setpoints / system — изменения из приложения и Telegram-бота);\n// выход 2 → «Текст из Telegram» (message/telegramIn, на сервере пока отключено);\n// выход 3 → прочее (в отладку); выход 4 → «Сценарии с сервера» (post/scenarios — полный набор).\n// Сообщения чужого dID и некорректный JSON отбрасываются.\n\nconst nr = global.get('nr');\nlet m = msg.payload;\nif (typeof m === 'string' || Buffer.isBuffer(m)) {\n  try {\n    m = JSON.parse(m.toString());\n  } catch (e) {\n    node.warn(`сервер: некорректный JSON (${e.message})`);\n    return null;\n  }\n}\nif (!nr || !m || typeof m !== 'object' || typeof m.type !== 'string') return null;\nif (m.name !== undefined && m.name !== nr.dID) return null;\n\nconst out = { topic: `${m.type}/${m.request || ''}`, payload: m };\nif (m.type === 'post' && (m.request === 'setpoints' || m.request === 'system')) {\n  node.status({ fill: 'blue', shape: 'dot', text: `${out.topic} ${new Date().toLocaleTimeString('ru-RU')}` });\n  return [out, null, null, null];\n}\nif (m.type === 'post' && m.request === 'scenarios') return [null, null, null, out];\nif (m.type === 'message' && m.request === 'telegramIn') return [null, out, null, null];\nreturn [null, null, out, null];\n",
+    "outputs": 4,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "2dca76f85d78c2c5"
+      ],
+      [
+        "70cc29081152abf2"
+      ],
+      [
+        "ce5a333458ab03bc"
+      ],
+      [
+        "758ee55631be27df"
+      ]
+    ]
+  },
+  {
+    "id": "758ee55631be27df",
+    "type": "link out",
+    "z": "46ad5060754e7e9f",
+    "name": "Сценарии с сервера",
+    "x": 645,
+    "y": 180,
+    "mode": "link",
+    "links": [
+      "d4aeb217844fab0a"
+    ],
+    "wires": []
+  },
+  {
+    "id": "2dca76f85d78c2c5",
+    "type": "link out",
+    "z": "46ad5060754e7e9f",
+    "name": "Команды сервера",
+    "x": 635,
+    "y": 60,
+    "mode": "link",
+    "links": [
+      "37ffc117f8472ac6",
+      "113a84da635af04d"
+    ],
+    "wires": []
+  },
+  {
+    "id": "70cc29081152abf2",
+    "type": "debug",
+    "z": "46ad5060754e7e9f",
+    "name": "Текст из Telegram (резерв)",
+    "x": 680,
+    "y": 100,
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "ce5a333458ab03bc",
+    "type": "debug",
+    "z": "46ad5060754e7e9f",
+    "name": "Прочее с сервера",
+    "x": 650,
+    "y": 140,
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "105f6d4745281454",
+    "type": "status",
+    "z": "46ad5060754e7e9f",
+    "name": "Связь с сервером",
+    "x": 140,
+    "y": 200,
+    "scope": [
+      "bdecf77a4372b7d3"
+    ],
+    "wires": [
+      [
+        "473b8e1ba646adfe"
+      ]
+    ]
+  },
+  {
+    "id": "473b8e1ba646adfe",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Подключение к серверу",
+    "x": 380,
+    "y": 200,
+    "func": "// Состояние соединения с сервером (узел status на «WS сервер»).\n// Подключились → init/init_ws (без него сервер не присылает команды) и «Переотправить всё».\n// Выход 1 → «В сервер»; выход 2 → «Переотправить всё» (поток «Устройства»).\n\nconst online = Boolean(msg.status && msg.status.fill === 'green');\nconst was = flow.get('wsOnline') === true;\nflow.set('wsOnline', online);\nif (!online || was) return null;\n\nconst nr = global.get('nr');\nif (!nr) return null; // init_ws отправит «Новая конфигурация», когда файл загрузится\nreturn [\n  { payload: { type: 'init', request: 'init_ws', payload: { source: 'nodered' } } },\n  { topic: 'resend' },\n];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "44622221ccc59209"
+      ],
+      [
+        "f9efd6ed781ed0b1"
+      ]
+    ]
+  },
+  {
+    "id": "f9efd6ed781ed0b1",
+    "type": "link out",
+    "z": "46ad5060754e7e9f",
+    "name": "Переотправить всё",
+    "x": 615,
+    "y": 240,
+    "mode": "link",
+    "links": [
+      "bd217ee7cf0b1ca7"
+    ],
+    "wires": []
+  },
+  {
+    "id": "fa01bb3242918948",
+    "type": "link in",
+    "z": "46ad5060754e7e9f",
+    "name": "В сервер",
+    "x": 135,
+    "y": 300,
+    "links": [
+      "570879f075a4ef26"
+    ],
+    "wires": [
+      [
+        "44622221ccc59209"
+      ]
+    ]
+  },
+  {
+    "id": "42f26526f5945e7c",
+    "type": "link in",
+    "z": "46ad5060754e7e9f",
+    "name": "Оповещение",
+    "x": 135,
+    "y": 360,
+    "links": [
+      "eab44e0fc0d1123f",
+      "e4c613fbe55f78ec"
+    ],
+    "wires": [
+      [
+        "6e026af3020c01e7"
+      ]
+    ]
+  },
+  {
+    "id": "6e026af3020c01e7",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Оповещение → сервер",
+    "x": 360,
+    "y": 360,
+    "func": "// Оповещение пользователям через сервер (message/notify, rules.md «Правила для NodeRED»).\n// Вход: msg.payload = { message, severity?, title?, level?, room?, item_name? } или строка — текст.\n// Выход → «В сервер».\n\nconst SEVERITIES = ['info', 'ok', 'warning', 'alarm'];\nconst p = typeof msg.payload === 'string' ? { message: msg.payload } : (msg.payload || {});\nconst text = String(p.message || '').trim().slice(0, 3500);\nif (!text) return null;\n\nconst payload = {\n  message: text,\n  severity: SEVERITIES.includes(p.severity) ? p.severity : 'info',\n  level: [1, 2, 3].includes(p.level) ? p.level : 1,\n};\nif (p.title) payload.title = String(p.title).slice(0, 200);\nif (p.room) payload.room = String(p.room).slice(0, 64);\nif (p.item_name) payload.item_name = String(p.item_name).slice(0, 64);\nnode.status({ fill: payload.severity === 'alarm' ? 'red' : 'blue', shape: 'dot', text: text.slice(0, 40) });\nreturn { payload: { type: 'message', request: 'notify', payload } };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "44622221ccc59209"
+      ]
+    ]
+  },
+  {
+    "id": "44622221ccc59209",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Проверка → сервер",
+    "x": 620,
+    "y": 300,
+    "func": "// Единственный выход на сервер: проверка и сериализация.\n// Вход: msg.payload — сообщение { type: 'init' | 'post' | 'message', request, payload }.\n// name всегда ставится равным dID из конфигурации (соединение сервера привязано к одному dID).\n// Без связи с сервером сообщение не отправляется: последние значения уйдут повторно\n// после подключения («Переотправить всё»).\n\nconst nr = global.get('nr');\nconst m = msg.payload;\nif (!nr || !m || typeof m !== 'object' || !['init', 'post', 'message'].includes(m.type) || !m.request) return null;\n\nconst stats = flow.get('wsStats') || { sent: 0, dropped: 0 };\nif (flow.get('wsOnline') !== true) {\n  stats.dropped++;\n  flow.set('wsStats', stats);\n  node.status({ fill: 'red', shape: 'ring', text: `нет связи, пропущено ${stats.dropped}` });\n  return null;\n}\nstats.sent++;\nflow.set('wsStats', stats);\nnode.status({ fill: 'green', shape: 'dot', text: `отправлено ${stats.sent}` });\nreturn { payload: JSON.stringify({ ...m, name: nr.dID }) };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "0f0b6e5b80424d6c"
+      ]
+    ]
+  },
+  {
+    "id": "0f0b6e5b80424d6c",
+    "type": "websocket out",
+    "z": "46ad5060754e7e9f",
+    "name": "WS сервер (выход)",
+    "x": 850,
+    "y": 300,
+    "server": "",
+    "client": "11ec2adae2a37d7c",
+    "wires": []
+  },
+  {
+    "id": "821197bf621a0581",
+    "type": "link in",
+    "z": "46ad5060754e7e9f",
+    "name": "Новая конфигурация",
+    "x": 135,
+    "y": 440,
+    "links": [
+      "b348004b9c0d82a5"
+    ],
+    "wires": [
+      [
+        "10e06c0b67296dcb"
+      ]
+    ]
+  },
+  {
+    "id": "10e06c0b67296dcb",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Подписки и регистрация",
+    "x": 380,
+    "y": 440,
+    "func": "// Загружена конфигурация устройств → подписки MQTT и регистрация на сервере.\n// Выход 1 → «MQTT вход» (динамические подписки: снять все, подписаться на топики устройств);\n// выход 2 → «В сервер» (init/init_ws, если соединение уже есть).\n// dID соединения сервер берёт из первого сообщения: смена dID — после переподключения\n// (перезапуск потоков или Node-RED).\n\nconst topics = (msg.payload && msg.payload.topics) || [];\nconst mqtt = [{ action: 'unsubscribe', topic: true }];\nif (topics.length) mqtt.push({ action: 'subscribe', topic: topics });\nconst init = flow.get('wsOnline') === true\n  ? { payload: { type: 'init', request: 'init_ws', payload: { source: 'nodered' } } }\n  : null;\nnode.status({ fill: 'green', shape: 'dot', text: `подписок ${topics.length}` });\nreturn [mqtt, init];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "17f24ef5b87250dd"
+      ],
+      [
+        "44622221ccc59209"
+      ]
+    ]
+  },
+  {
+    "id": "17f24ef5b87250dd",
+    "type": "mqtt in",
+    "z": "46ad5060754e7e9f",
+    "name": "MQTT вход",
+    "x": 360,
+    "y": 500,
+    "topic": "",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "704c75c613eb76fa",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 1,
+    "wires": [
+      [
+        "f8534ca382a13c57"
+      ]
+    ]
+  },
+  {
+    "id": "f8534ca382a13c57",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Предобработка MQTT",
+    "x": 580,
+    "y": 500,
+    "func": "// Предобработка входящих MQTT: только топики устройств из конфигурации,\n// payload → объект / число / boolean / строка, ограничение размера.\n// Выход → «Данные MQTT» (поток «Устройства») с msg.keys — ключами точек этого топика.\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n\nconst MAX_PAYLOAD = 64 * 1024;\nconst nr = global.get('nr');\nif (!nr || !msg.topic) return null;\n\nlet keys = nr.byTopic[msg.topic] || [];\nfor (const w of nr.wildcards) {\n  if (topicMatches(w.topic, msg.topic)) keys = keys.concat(w.keys);\n}\nif (!keys.length) return null;\n\nlet payload = msg.payload;\nif (Buffer.isBuffer(payload)) payload = payload.toString();\nif (typeof payload === 'string') {\n  if (payload.length > MAX_PAYLOAD) {\n    node.warn(`${msg.topic}: payload больше ${MAX_PAYLOAD} байт — пропущено`);\n    return null;\n  }\n  const s = payload.trim();\n  if (/^[{[]/.test(s) || /^-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?$/.test(s) || s === 'true' || s === 'false' || s === 'null') {\n    try {\n      payload = JSON.parse(s);\n    } catch (e) {\n      node.warn(`${msg.topic}: некорректный JSON (${e.message})`);\n      return null;\n    }\n  } else {\n    payload = s;\n  }\n}\nreturn { topic: msg.topic, payload, keys, retain: msg.retain === true };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "c49f976bd82bfa97"
+      ]
+    ]
+  },
+  {
+    "id": "ff4435cabf53e9c8",
+    "type": "inject",
+    "z": "46ad5060754e7e9f",
+    "name": "Старт MQTT",
+    "x": 650,
+    "y": 380,
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.2",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "wires": [
+      [
+        "6890d143a528986f"
+      ]
+    ]
+  },
+  {
+    "id": "6890d143a528986f",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Подключение к MQTT",
+    "x": 870,
+    "y": 380,
+    "func": "// Подключение к MQTT-брокеру из переменных окружения (settings.js или служба systemd):\n//   NR_MQTT_HOST (по умолчанию 127.0.0.1), NR_MQTT_PORT (1883), NR_MQTT_USER, NR_MQTT_PASSWORD,\n//   NR_MQTT_CLIENTID (необязательно).\n// Узел брокера сам не подключается (autoConnect: false): адрес и логин приходят командой connect\n// узлу «MQTT вход», она меняет общий узел брокера — «MQTT выход» работает через то же подключение.\n// Повторный импорт flows.json поэтому ничего не сбрасывает. Логин не задан в окружении — берётся\n// из вкладки «Безопасность» узла брокера (если его там ввели).\n// Выход → «MQTT вход».\n\nconst host = String(env.get('NR_MQTT_HOST') || '127.0.0.1').trim();\nconst port = Number(env.get('NR_MQTT_PORT') || 1883);\nconst user = env.get('NR_MQTT_USER');\nconst password = env.get('NR_MQTT_PASSWORD');\nconst clientid = env.get('NR_MQTT_CLIENTID');\n\nif (!host || !Number.isInteger(port) || port < 1 || port > 65535) {\n  node.status({ fill: 'red', shape: 'ring', text: 'неверный NR_MQTT_HOST / NR_MQTT_PORT' });\n  node.error(`MQTT: неверный адрес ${host}:${env.get('NR_MQTT_PORT')}`);\n  return null;\n}\nconst broker = { broker: host, port, force: true }; // force — переподключиться, если уже подключены\nif (user) broker.username = String(user);\nif (password !== undefined && password !== '') broker.password = String(password);\nif (clientid) broker.clientid = String(clientid);\n\nnode.status({ fill: 'blue', shape: 'dot', text: `${host}:${port}${user ? `, ${user}` : ', без логина из окружения'}` });\nreturn { action: 'connect', broker };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "17f24ef5b87250dd"
+      ]
+    ]
+  },
+  {
+    "id": "97490d34feb37ea2",
+    "type": "status",
+    "z": "46ad5060754e7e9f",
+    "name": "Связь с MQTT",
+    "x": 650,
+    "y": 440,
+    "scope": [
+      "17f24ef5b87250dd"
+    ],
+    "wires": [
+      [
+        "30db023caf55ee73"
+      ]
+    ]
+  },
+  {
+    "id": "30db023caf55ee73",
+    "type": "function",
+    "z": "46ad5060754e7e9f",
+    "name": "Переподписка MQTT",
+    "x": 870,
+    "y": 440,
+    "func": "// Состояние «MQTT вход» (узел status). Подписки этого узла динамические и теряются, когда\n// узел перезапускается (развёртывание, смена брокера) или брокер отвечает заново после сбоя.\n// Подключились → снять все подписки и подписаться на топики текущей конфигурации (global nr).\n// Выход → «MQTT вход».\n\nconst online = Boolean(msg.status && msg.status.fill === 'green');\nconst was = flow.get('mqttOnline') === true;\nflow.set('mqttOnline', online);\nif (!online || was) return null;\n\nconst nr = global.get('nr');\nif (!nr) return null; // подписки отправит «Подписки и регистрация», когда загрузится devices.json\nconst topics = nr.topics || [];\nnode.status({ fill: 'green', shape: 'dot', text: `подключено ${new Date().toLocaleTimeString('ru-RU')}, подписок ${topics.length}` });\nconst out = [{ action: 'unsubscribe', topic: true }];\nif (topics.length) out.push({ action: 'subscribe', topic: topics });\nreturn [out];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "17f24ef5b87250dd"
+      ]
+    ]
+  },
+  {
+    "id": "c49f976bd82bfa97",
+    "type": "link out",
+    "z": "46ad5060754e7e9f",
+    "name": "Данные MQTT",
+    "x": 775,
+    "y": 500,
+    "mode": "link",
+    "links": [
+      "8c105fb0fa970067"
+    ],
+    "wires": []
+  },
+  {
+    "id": "8299a4c9b33a41b5",
+    "type": "link in",
+    "z": "46ad5060754e7e9f",
+    "name": "В MQTT",
+    "x": 135,
+    "y": 560,
+    "links": [
+      "2e188ac91e969f8c"
+    ],
+    "wires": [
+      [
+        "931bc3ecc7a174f4"
+      ]
+    ]
+  },
+  {
+    "id": "931bc3ecc7a174f4",
+    "type": "mqtt out",
+    "z": "46ad5060754e7e9f",
+    "name": "MQTT выход",
+    "x": 350,
+    "y": 560,
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "704c75c613eb76fa",
+    "wires": []
+  },
+  {
+    "id": "5ad80bae884cc9df",
+    "type": "catch",
+    "z": "46ad5060754e7e9f",
+    "name": "Ошибки вкладки",
+    "x": 140,
+    "y": 620,
+    "scope": null,
+    "uncaught": false,
+    "wires": [
+      [
+        "1bfa227b927695bb"
+      ]
+    ]
+  },
+  {
+    "id": "1bfa227b927695bb",
+    "type": "debug",
+    "z": "46ad5060754e7e9f",
+    "name": "Ошибки",
+    "x": 330,
+    "y": 620,
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "3a41ef95c74fbb19",
+    "type": "tab",
+    "label": "4. Сценарии",
+    "disabled": false,
+    "info": "Управление устройствами по условиям: значения датчиков, время, дни, даты. Подробно — README.md, раздел «Сценарии»."
+  },
+  {
+    "id": "9c544e3c0ea47696",
+    "type": "comment",
+    "z": "3a41ef95c74fbb19",
+    "name": "Как работают сценарии",
+    "x": 170,
+    "y": 40,
+    "info": "Сценарии — данные, не код: создаются в приложении (сервер присылает post/scenarios) или в файле\nNR_SCENARIOS_FILE (по умолчанию scenarios.json рядом с devices.json). Копия с сервера пишется в этот файл:\nпосле перезапуска сценарии работают и без сервера.\nДействия — по переходу условия (then / else); команды идут в «Команда → устройство».\nРучная команда из приложения отключает сценарии для этой точки на manualOverrideSec.",
+    "wires": []
+  },
+  {
+    "id": "c7c93ed655497f6c",
+    "type": "link out",
+    "z": "3a41ef95c74fbb19",
+    "name": "→ Команды",
+    "x": 875,
+    "y": 160,
+    "mode": "link",
+    "links": [
+      "37ffc117f8472ac6"
+    ],
+    "wires": []
+  },
+  {
+    "id": "eab44e0fc0d1123f",
+    "type": "link out",
+    "z": "3a41ef95c74fbb19",
+    "name": "→ Оповещение",
+    "x": 875,
+    "y": 200,
+    "mode": "link",
+    "links": [
+      "42f26526f5945e7c"
+    ],
+    "wires": []
+  },
+  {
+    "id": "96a71a78782a3e78",
+    "type": "inject",
+    "z": "3a41ef95c74fbb19",
+    "name": "Старт / перечитать файл",
+    "x": 160,
+    "y": 100,
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1.5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "wires": [
+      [
+        "6348e8b860f6ed91"
+      ]
+    ]
+  },
+  {
+    "id": "6348e8b860f6ed91",
+    "type": "function",
+    "z": "3a41ef95c74fbb19",
+    "name": "Путь к файлу сценариев",
+    "x": 400,
+    "y": 100,
+    "func": "// Путь к файлу сценариев: env NR_SCENARIOS_FILE, иначе scenarios.json рядом с devices.json.\n// Файл — копия сценариев сервера (движок перезаписывает его, когда сервер присылает сценарии);\n// пока сервер сценариев не присылал, можно править файл вручную и перечитывать кнопкой.\nconst devices = env.get('NR_DEVICES_FILE') || '/home/webApp/nodered/devices.json';\nmsg.filename = env.get('NR_SCENARIOS_FILE') || `${devices.replace(/[^/]*$/, '')}scenarios.json`;\nmsg.topic = 'scenarios/file';\nflow.set('scnFile', msg.filename);\nnode.status({ fill: 'blue', shape: 'dot', text: msg.filename });\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "0bd79623e8c6bfb1"
+      ]
+    ]
+  },
+  {
+    "id": "0bd79623e8c6bfb1",
+    "type": "file in",
+    "z": "3a41ef95c74fbb19",
+    "name": "Чтение сценариев",
+    "x": 620,
+    "y": 100,
+    "filename": "",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "utf8",
+    "allProps": false,
+    "wires": [
+      [
+        "5098f0d6652d97c6"
+      ]
+    ]
+  },
+  {
+    "id": "a2703d9219afbb2c",
+    "type": "catch",
+    "z": "3a41ef95c74fbb19",
+    "name": "Нет файла сценариев",
+    "x": 150,
+    "y": 420,
+    "scope": [
+      "0bd79623e8c6bfb1"
+    ],
+    "uncaught": false,
+    "wires": [
+      [
+        "ce530d0a8a382030"
+      ]
+    ]
+  },
+  {
+    "id": "ce530d0a8a382030",
+    "type": "function",
+    "z": "3a41ef95c74fbb19",
+    "name": "Ошибка файла",
+    "x": 360,
+    "y": 420,
+    "func": "// Ошибка чтения файла сценариев. Нет файла (ENOENT) — обычная ситуация: сценариев ещё нет\n// или они придут с сервера. Остальные ошибки — в отладку.\nconst e = msg.error || {};\nif (e.code === 'ENOENT' || /ENOENT/.test(String(e.message))) {\n  node.status({ fill: 'grey', shape: 'ring', text: 'файла сценариев нет — ждём сервер' });\n  return null;\n}\nnode.status({ fill: 'red', shape: 'ring', text: 'ошибка чтения файла сценариев' });\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "19f9a1d8d765923e"
+      ]
+    ]
+  },
+  {
+    "id": "d4aeb217844fab0a",
+    "type": "link in",
+    "z": "3a41ef95c74fbb19",
+    "name": "Сценарии с сервера",
+    "x": 155,
+    "y": 160,
+    "links": [
+      "758ee55631be27df"
+    ],
+    "wires": [
+      [
+        "5098f0d6652d97c6"
+      ]
+    ]
+  },
+  {
+    "id": "6f51193704d5d705",
+    "type": "link in",
+    "z": "3a41ef95c74fbb19",
+    "name": "Значения точек",
+    "x": 145,
+    "y": 200,
+    "links": [
+      "66f49af97a78115c"
+    ],
+    "wires": [
+      [
+        "5098f0d6652d97c6"
+      ]
+    ]
+  },
+  {
+    "id": "113a84da635af04d",
+    "type": "link in",
+    "z": "3a41ef95c74fbb19",
+    "name": "Ручные команды",
+    "x": 145,
+    "y": 240,
+    "links": [
+      "2dca76f85d78c2c5"
+    ],
+    "wires": [
+      [
+        "5098f0d6652d97c6"
+      ]
+    ]
+  },
+  {
+    "id": "198cc8c3dacdb7e4",
+    "type": "link in",
+    "z": "3a41ef95c74fbb19",
+    "name": "Новая конфигурация",
+    "x": 155,
+    "y": 280,
+    "links": [
+      "b348004b9c0d82a5"
+    ],
+    "wires": [
+      [
+        "5098f0d6652d97c6"
+      ]
+    ]
+  },
+  {
+    "id": "9ce28809c3077647",
+    "type": "inject",
+    "z": "3a41ef95c74fbb19",
+    "name": "Таймер 5 с",
+    "x": 140,
+    "y": 320,
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "tick",
+    "payload": "",
+    "payloadType": "date",
+    "wires": [
+      [
+        "5098f0d6652d97c6"
+      ]
+    ]
+  },
+  {
+    "id": "1ef6069782a02067",
+    "type": "inject",
+    "z": "3a41ef95c74fbb19",
+    "name": "Состояние",
+    "x": 130,
+    "y": 360,
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "0.5",
+    "topic": "dump",
+    "payload": "",
+    "payloadType": "date",
+    "wires": [
+      [
+        "5098f0d6652d97c6"
+      ]
+    ]
+  },
+  {
+    "id": "5098f0d6652d97c6",
+    "type": "function",
+    "z": "3a41ef95c74fbb19",
+    "name": "Движок сценариев",
+    "x": 620,
+    "y": 220,
+    "func": "// Движок сценариев (вкладка «4. Сценарии»). Формат сценария — README.md, раздел «Сценарии».\n// Вход по msg.topic:\n//   scenarios/file   — файл сценариев (payload — текст), при старте и по кнопке;\n//   post/scenarios   — сценарии с сервера (payload — сообщение сервера), сохраняются в файл;\n//   config           — новая конфигурация устройств: сценарии разбираются заново;\n//   values           — значения точек от «Нормализации»: payload [{ key, value }], msg.ts;\n//   post/setpoints, post/system — ручная команда (приложение, Telegram): переопределение\n//                      сценариев на manualOverrideSec;\n//   tick             — таймер: время суток, forSec, stale, задержки, повторы;\n//   dump             — состояние сценариев в отладку.\n// Действия выполняются по переходу условия: стало истинным — then, ложным — else.\n// Выход 1 → «Команды» (devCommand); 2 → «Оповещение»; 3 → запись файла сценариев; 4 → журнал.\n// ── Общие помощники: сборщик build.js вставляет этот файл в функции, где есть строка включения ──\n\n// Значение по пути «a.b.0» в объекте; пустой путь — весь объект\nfunction getPath(obj, path) {\n  if (path === null || path === undefined || path === '') return obj;\n  let cur = obj;\n  for (const part of String(path).split('.')) {\n    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;\n    cur = cur[part];\n  }\n  return cur;\n}\n\n// ON/OFF в boolean: true/false, 1/0, 'ON'/'OFF', 'true'/'false', 'open'/'closed'; иначе null\nfunction toBool(v) {\n  if (typeof v === 'boolean') return v;\n  if (typeof v === 'number') return v === 0 ? false : (v === 1 ? true : null);\n  const s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();\n  if (['on', 'true', '1', 'open', 'yes'].includes(s)) return true;\n  if (['off', 'false', '0', 'closed', 'close', 'no'].includes(s)) return false;\n  return null;\n}\n\n// Vue присылает room и как строку, и как массив из одного элемента\nfunction firstOf(v) {\n  return Array.isArray(v) ? v[0] : v;\n}\n\n// Ключ точки — как ключ очереди сервера: request|room|item_name\nfunction itemKey(request, room, item) {\n  return `${request}|${room}|${item}`;\n}\n\n// Совпадение топика с шаблоном MQTT (+ — один уровень, # — остаток)\nfunction topicMatches(pattern, topic) {\n  const p = String(pattern).split('/');\n  const t = String(topic).split('/');\n  for (let i = 0; i < p.length; i++) {\n    if (p[i] === '#') return true;\n    if (i >= t.length) return false;\n    if (p[i] !== '+' && p[i] !== t[i]) return false;\n  }\n  return p.length === t.length;\n}\n\n// Сообщение серверу с данными точки (формат handlePostNodeRED, rules.md «Правила для NodeRED»)\nfunction postFor(nr, point, value) {\n  const room = nr.rooms[point.room] || {};\n  const payload = { room: point.room, item_name: point.item_name, item_value: value, item_type: point.itemType };\n  if (room.title) payload.title = room.title;\n  if (room.group) payload.group = room.group;\n  return { type: 'post', request: point.request, name: nr.dID, payload };\n}\n\n// Состояние потока «Устройства»: последние отправленные значения, связь с устройствами\nfunction getState() {\n  let st = flow.get('state');\n  if (!st) {\n    st = { last: {}, seen: {}, offline: {}, polled: {}, startedAt: Date.now() };\n    flow.set('state', st);\n  }\n  return st;\n}\n// ── Сценарии: разбор и вычисление условий (чистые функции, без контекста Node-RED) ──\n// Сборщик вставляет файл в функцию по строке включения; тесты загружают его напрямую.\n// Формат сценария — README.md, раздел «Сценарии». Логика трёхзначная: true / false / null\n// (null — «неизвестно»: нет данных датчика). НЕ от неизвестного — неизвестно, поэтому\n// молчащий датчик не включает «НЕ»-ветку.\nconst SCN = (() => {\n  const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;\n  const NAME_RE = /^[^\\s|]{1,64}$/;\n  const TIME_RE = /^([01]\\d|2[0-3]):([0-5]\\d)$/;\n  const DATE_RE = /^(\\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$/;\n  const REQUESTS = ['sensors', 'system', 'setpoints'];\n  const OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'ne', 'between', 'outside', 'stale'];\n  const SEVERITIES = ['info', 'ok', 'warning', 'alarm'];\n  const LIMITS = { scenarios: 100, depth: 6, nodes: 50, actions: 20, items: 20, sec: 7 * 86400 };\n  const DEFAULTS = { tzOffsetMin: 180, manualOverrideSec: 3600, maxCommandsPerMin: 6 };\n\n  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);\n  const isLiteral = (v) => isNum(v) || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 64);\n  const secOf = (v, name, errs, where) => {\n    if (v === undefined || v === null) return 0;\n    if (!isNum(v) || v < 0 || v > LIMITS.sec) {\n      errs.push(`${where}: ${name} — число секунд 0..${LIMITS.sec}`);\n      return 0;\n    }\n    return v;\n  };\n  const minutesOf = (s) => {\n    const m = TIME_RE.exec(String(s));\n    return m ? Number(m[1]) * 60 + Number(m[2]) : null;\n  };\n\n  // Ссылка { room, item, request? } → ключ точки request|room|item.\n  // Без request ищется среди точек devices.json (sensors, system, setpoints); не найдена,\n  // но имя на «s» — виртуальная уставка приложения (значение приходит командами сервера).\n  function resolveRef(ref, nr, errs, where, { writable = false } = {}) {\n    if (!ref || typeof ref !== 'object' || !NAME_RE.test(String(ref.room || '')) || !NAME_RE.test(String(ref.item || ''))) {\n      errs.push(`${where}: нужна точка { room, item }`);\n      return null;\n    }\n    if (ref.request !== undefined && !REQUESTS.includes(ref.request)) {\n      errs.push(`${where}: request — ${REQUESTS.join(', ')}`);\n      return null;\n    }\n    const points = (nr && nr.points) || {};\n    const keys = ref.request ? [`${ref.request}|${ref.room}|${ref.item}`] : REQUESTS.map((r) => `${r}|${ref.room}|${ref.item}`);\n    const found = keys.find((k) => points[k]);\n    if (writable) {\n      const wk = found && points[found].set ? found : keys.find((k) => points[k] && points[k].set);\n      if (!wk) errs.push(`${where}: в точку ${ref.room}/${ref.item} нельзя записать (нет в devices.json или нет set)`);\n      return wk || null;\n    }\n    if (found) return found;\n    if (ref.request) return keys[0];\n    if (/^s/.test(ref.item)) return `setpoints|${ref.room}|${ref.item}`;\n    errs.push(`${where}: точка ${ref.room}/${ref.item} не найдена в devices.json`);\n    return null;\n  }\n\n  // ── Условия ─────────────────────────────────────────────────────────\n  function compileCond(c, nr, errs, path, depth, counter, refs) {\n    const where = `условие ${path}`;\n    if (++counter.n > LIMITS.nodes) {\n      if (counter.n === LIMITS.nodes + 1) errs.push(`условий больше ${LIMITS.nodes}`);\n      return null;\n    }\n    if (depth > LIMITS.depth) {\n      errs.push(`${where}: вложенность больше ${LIMITS.depth}`);\n      return null;\n    }\n    if (!c || typeof c !== 'object' || Array.isArray(c)) {\n      errs.push(`${where}: ожидается объект`);\n      return null;\n    }\n    const node = { path, forSec: secOf(c.forSec, 'forSec', errs, where) };\n\n    for (const k of ['all', 'any']) {\n      if (c[k] === undefined) continue;\n      if (!Array.isArray(c[k]) || !c[k].length || c[k].length > LIMITS.items) {\n        errs.push(`${where}: ${k} — список из 1..${LIMITS.items} условий`);\n        return null;\n      }\n      return { ...node, k, items: c[k].map((x, i) => compileCond(x, nr, errs, `${path}.${i + 1}`, depth + 1, counter, refs)) };\n    }\n    if (c.not !== undefined) {\n      return { ...node, k: 'not', item: compileCond(c.not, nr, errs, `${path}.1`, depth + 1, counter, refs) };\n    }\n    if (c.time !== undefined) {\n      const from = minutesOf(c.time && c.time.from);\n      const to = minutesOf(c.time && c.time.to);\n      if (from === null || to === null || from === to) {\n        errs.push(`${where}: time { from, to } в формате ЧЧ:ММ, from ≠ to`);\n        return null;\n      }\n      return { ...node, k: 'time', from, to };\n    }\n    if (c.days !== undefined) {\n      const days = Array.isArray(c.days) ? c.days : [];\n      if (!days.length || days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) {\n        errs.push(`${where}: days — дни недели 1..7 (1 — понедельник)`);\n        return null;\n      }\n      return { ...node, k: 'days', days: [...new Set(days)] };\n    }\n    if (c.dates !== undefined) {\n      const d = c.dates || {};\n      const mf = DATE_RE.exec(String(d.from || ''));\n      const mt = DATE_RE.exec(String(d.to || ''));\n      if (!mf || !mt || Boolean(mf[1]) !== Boolean(mt[1])) {\n        errs.push(`${where}: dates { from, to } — ГГГГ-ММ-ДД или ММ-ДД (каждый год), оба в одном формате`);\n        return null;\n      }\n      const yearly = !mf[1];\n      if (!yearly && d.from > d.to) {\n        errs.push(`${where}: dates — начало позже окончания`);\n        return null;\n      }\n      return { ...node, k: 'dates', from: d.from, to: d.to, yearly };\n    }\n    if (c.point !== undefined) {\n      const key = resolveRef(c.point, nr, errs, where);\n      if (!key) return null;\n      refs.add(key);\n      const op = c.op;\n      if (!OPS.includes(op)) {\n        errs.push(`${where}: op — ${OPS.join(', ')}`);\n        return null;\n      }\n      if (op === 'stale') {\n        if (!isNum(c.sec) || c.sec <= 0 || c.sec > LIMITS.sec) {\n          errs.push(`${where}: stale — нужен sec (секунд без данных)`);\n          return null;\n        }\n        return { ...node, k: 'stale', key, sec: c.sec };\n      }\n      const cmp = { ...node, k: 'cmp', key, op, hyst: 0 };\n      if (c.valueFrom !== undefined) {\n        cmp.refKey = resolveRef(c.valueFrom, nr, errs, `${where}, valueFrom`);\n        if (!cmp.refKey) return null;\n        refs.add(cmp.refKey);\n        cmp.offset = isNum(c.valueFrom.offset) ? c.valueFrom.offset : 0;\n      } else if (isLiteral(c.value)) {\n        cmp.value = c.value;\n      } else {\n        errs.push(`${where}: нужен value (число, true/false, строка) или valueFrom`);\n        return null;\n      }\n      if (op === 'between' || op === 'outside') {\n        if (!isNum(c.value2) || cmp.refKey || !isNum(c.value) || c.value > c.value2) {\n          errs.push(`${where}: ${op} — числа value ≤ value2`);\n          return null;\n        }\n        cmp.value2 = c.value2;\n      }\n      if (c.hysteresis !== undefined) {\n        if (!isNum(c.hysteresis) || c.hysteresis < 0 || !['gt', 'gte', 'lt', 'lte'].includes(op)) {\n          errs.push(`${where}: hysteresis — число ≥ 0, только для gt, gte, lt, lte`);\n          return null;\n        }\n        cmp.hyst = c.hysteresis;\n      }\n      return cmp;\n    }\n    errs.push(`${where}: неизвестный вид (all, any, not, point, time, days, dates)`);\n    return null;\n  }\n\n  // ── Действия ────────────────────────────────────────────────────────\n  function compileActions(list, nr, errs, name, targets) {\n    if (list === undefined) return [];\n    if (!Array.isArray(list) || list.length > LIMITS.actions) {\n      errs.push(`${name}: список до ${LIMITS.actions} действий`);\n      return [];\n    }\n    return list.map((a, i) => {\n      const where = `${name}[${i + 1}]`;\n      if (!a || typeof a !== 'object') {\n        errs.push(`${where}: ожидается объект`);\n        return null;\n      }\n      const delaySec = secOf(a.delaySec, 'delaySec', errs, where);\n      if (a.set !== undefined) {\n        const key = resolveRef(a.set, nr, errs, where, { writable: true });\n        if (!key) return null;\n        targets.add(key);\n        const act = { k: 'set', key, delaySec };\n        if (a.valueFrom !== undefined) {\n          act.refKey = resolveRef(a.valueFrom, nr, errs, `${where}, valueFrom`);\n          if (!act.refKey) return null;\n          act.offset = isNum(a.valueFrom.offset) ? a.valueFrom.offset : 0;\n        } else if (isLiteral(a.value)) {\n          act.value = a.value;\n        } else {\n          errs.push(`${where}: нужен value или valueFrom`);\n          return null;\n        }\n        return act;\n      }\n      if (a.notify !== undefined) {\n        const text = String(a.notify || '').trim();\n        if (!text || text.length > 1000) {\n          errs.push(`${where}: notify — текст 1..1000 символов`);\n          return null;\n        }\n        return {\n          k: 'notify',\n          text,\n          severity: SEVERITIES.includes(a.severity) ? a.severity : 'info',\n          level: [1, 2, 3].includes(a.level) ? a.level : 1,\n          delaySec,\n        };\n      }\n      errs.push(`${where}: неизвестное действие (set, notify)`);\n      return null;\n    });\n  }\n\n  // Один сценарий → { ok, sc, errors }. sc готов к вычислению.\n  function compileScenario(id, raw, nr, settings) {\n    const errs = [];\n    if (!ID_RE.test(String(id))) errs.push('id — латиница, цифры, _ и -, до 64 символов');\n    else if (String(id) in Object.prototype) errs.push('id — зарезервированное имя');\n    if (!raw || typeof raw !== 'object') return { ok: false, errors: ['сценарий — объект'] };\n    const o = raw.options || {};\n    const refs = new Set();\n    const targets = new Set();\n    const sc = {\n      id: String(id),\n      title: String(raw.title || id).slice(0, 100),\n      enabled: raw.enabled !== false,\n      mode: raw.mode === 'test' ? 'test' : 'active',\n      priority: Number.isInteger(raw.priority) && raw.priority >= 0 && raw.priority <= 100 ? raw.priority : 50,\n      when: raw.when === undefined ? (errs.push('нет условия when'), null)\n        : compileCond(raw.when, nr, errs, '1', 1, { n: 0 }, refs),\n      then: compileActions(raw.then, nr, errs, 'then', targets),\n      else: compileActions(raw.else, nr, errs, 'else', targets),\n      opt: {\n        onUnknown: o.onUnknown === 'else' ? 'else' : 'keep',\n        onStart: o.onStart === 'skip' ? 'skip' : 'apply',\n        minOnSec: secOf(o.minOnSec, 'minOnSec', errs, 'options'),\n        minOffSec: secOf(o.minOffSec, 'minOffSec', errs, 'options'),\n        repeatSec: secOf(o.repeatSec, 'repeatSec', errs, 'options'),\n        overrideSec: o.manualOverrideSec === undefined ? settings.manualOverrideSec\n          : secOf(o.manualOverrideSec, 'manualOverrideSec', errs, 'options'),\n      },\n    };\n    if (sc.opt.repeatSec > 0 && sc.opt.repeatSec < 30) errs.push('options: repeatSec — 0 или не меньше 30');\n    if (!sc.then.length && !sc.else.length) errs.push('нет действий (then / else)');\n    if (raw.priority !== undefined && sc.priority !== raw.priority) errs.push('priority — целое 0..100');\n    sc.refs = [...refs];\n    sc.targets = [...targets];\n    return errs.length ? { ok: false, errors: errs } : { ok: true, sc };\n  }\n\n  // Файл сценариев { settings, scenarios: { id: сценарий } } (или scenarios — массив с id)\n  function compile(raw, nr) {\n    const src = raw && typeof raw === 'object' ? raw : {};\n    const s = src.settings || {};\n    const settings = {\n      tzOffsetMin: Number.isInteger(s.tzOffsetMin) && Math.abs(s.tzOffsetMin) <= 840 ? s.tzOffsetMin : DEFAULTS.tzOffsetMin,\n      manualOverrideSec: isNum(s.manualOverrideSec) && s.manualOverrideSec >= 0 && s.manualOverrideSec <= LIMITS.sec\n        ? s.manualOverrideSec : DEFAULTS.manualOverrideSec,\n      maxCommandsPerMin: Number.isInteger(s.maxCommandsPerMin) && s.maxCommandsPerMin >= 1 && s.maxCommandsPerMin <= 60\n        ? s.maxCommandsPerMin : DEFAULTS.maxCommandsPerMin,\n    };\n    const entries = Array.isArray(src.scenarios)\n      ? src.scenarios.map((x) => [x && x.id, x])\n      : Object.entries(src.scenarios && typeof src.scenarios === 'object' ? src.scenarios : {});\n    const list = [];\n    const invalid = Object.create(null);\n    const raws = Object.create(null);\n    for (const [id, def] of entries.slice(0, LIMITS.scenarios)) {\n      if (raws[id] !== undefined) {\n        invalid[id] = ['повтор id'];\n        continue;\n      }\n      raws[id] = JSON.stringify(def);\n      const r = compileScenario(id, def, nr, settings);\n      if (r.ok) list.push(r.sc);\n      else invalid[id] = r.errors;\n    }\n    if (entries.length > LIMITS.scenarios) invalid['…'] = [`больше ${LIMITS.scenarios} сценариев — лишние пропущены`];\n    // Порядок вычисления: старший приоритет первым (он занимает точки раньше)\n    list.sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));\n    return { settings, list, invalid, raws };\n  }\n\n  // ── Вычисление ──────────────────────────────────────────────────────\n  // Местное время: now + сдвиг пояса (без перехода на летнее время)\n  function local(now, tzOffsetMin) {\n    const d = new Date(now + tzOffsetMin * 60000);\n    const iso = d.toISOString();\n    return {\n      minutes: d.getUTCHours() * 60 + d.getUTCMinutes(),\n      weekday: d.getUTCDay() || 7,\n      date: iso.slice(0, 10),\n      monthDay: iso.slice(5, 10),\n    };\n  }\n\n  function compare(op, a, b, b2) {\n    if (typeof a === 'boolean' || typeof b === 'boolean') {\n      if (typeof a === 'string' || typeof b === 'string') return null;\n      a = Number(a);\n      b = Number(b);\n    }\n    if (typeof a === 'string' || typeof b === 'string') {\n      if (op === 'eq') return String(a) === String(b);\n      if (op === 'ne') return String(a) !== String(b);\n      return null;\n    }\n    if (!isNum(a) || !isNum(b)) return null;\n    const eps = 1e-9;\n    switch (op) {\n      case 'gt': return a > b;\n      case 'gte': return a > b - eps;\n      case 'lt': return a < b;\n      case 'lte': return a < b + eps;\n      case 'eq': return Math.abs(a - b) < eps;\n      case 'ne': return Math.abs(a - b) >= eps;\n      case 'between': return a > b - eps && a < b2 + eps;\n      case 'outside': return a < b || a > b2;\n      default: return null;\n    }\n  }\n\n  // ctx = { values: { key: { value, ts } }, now, tzOffsetMin, startedAt, mem: { path: {...} } }\n  function evaluate(node, ctx) {\n    if (!node) return null;\n    const m = ctx.mem[node.path] = ctx.mem[node.path] || {};\n    let r = evalRaw(node, ctx, m);\n    if (node.forSec > 0) {\n      if (r === true) {\n        if (m.since === undefined || m.since === null) m.since = ctx.now;\n        r = ctx.now - m.since >= node.forSec * 1000;\n      } else {\n        m.since = null;\n      }\n    }\n    return r;\n  }\n\n  function evalRaw(node, ctx, m) {\n    switch (node.k) {\n      case 'all': {\n        let unknown = false;\n        let res = true;\n        // Все ветви вычисляются всегда: у вложенных forSec и гистерезиса своя память\n        for (const x of node.items) {\n          const r = evaluate(x, ctx);\n          if (r === false) res = false;\n          else if (r === null) unknown = true;\n        }\n        return res === false ? false : (unknown ? null : true);\n      }\n      case 'any': {\n        let unknown = false;\n        let res = false;\n        for (const x of node.items) {\n          const r = evaluate(x, ctx);\n          if (r === true) res = true;\n          else if (r === null) unknown = true;\n        }\n        return res ? true : (unknown ? null : false);\n      }\n      case 'not': {\n        const r = evaluate(node.item, ctx);\n        return r === null ? null : !r;\n      }\n      case 'time': {\n        const t = local(ctx.now, ctx.tzOffsetMin).minutes;\n        return node.from < node.to ? (t >= node.from && t < node.to) : (t >= node.from || t < node.to);\n      }\n      case 'days':\n        return node.days.includes(local(ctx.now, ctx.tzOffsetMin).weekday);\n      case 'dates': {\n        const l = local(ctx.now, ctx.tzOffsetMin);\n        if (!node.yearly) return l.date >= node.from && l.date <= node.to;\n        const d = l.monthDay;\n        return node.from <= node.to ? (d >= node.from && d <= node.to) : (d >= node.from || d <= node.to);\n      }\n      case 'stale': {\n        const v = ctx.values[node.key];\n        return ctx.now - (v ? v.ts : ctx.startedAt) > node.sec * 1000;\n      }\n      case 'cmp': {\n        const v = ctx.values[node.key];\n        if (!v || v.value === undefined || v.value === null) {\n          m.prev = undefined;\n          return null;\n        }\n        let target = node.value;\n        if (node.refKey) {\n          const rv = ctx.values[node.refKey];\n          if (!rv || !isNum(Number(rv.value)) || typeof rv.value === 'string') {\n            m.prev = undefined;\n            return null;\n          }\n          target = Number(rv.value) + node.offset;\n        }\n        // Гистерезис: выполненное условие держится, пока значение не уйдёт за порог ± hysteresis\n        if (node.hyst > 0 && m.prev === true && isNum(target)) {\n          if (node.op === 'gt' || node.op === 'gte') target -= node.hyst;\n          else target += node.hyst;\n        }\n        const r = compare(node.op, v.value, target, node.value2);\n        m.prev = r === null ? undefined : r;\n        return r;\n      }\n      default:\n        return null;\n    }\n  }\n\n  // Значение действия set: литерал или значение другой точки + offset; undefined — неизвестно\n  function actionValue(act, values) {\n    if (!act.refKey) return act.value;\n    const rv = values[act.refKey];\n    if (!rv || rv.value === undefined || rv.value === null) return undefined;\n    if (typeof rv.value === 'number') return rv.value + act.offset;\n    return act.offset ? undefined : rv.value;\n  }\n\n  return { compile, compileScenario, evaluate, actionValue, local, LIMITS, DEFAULTS };\n})();\n\nconst STARTUP_GRACE_MS = 60 * 1000; // после старта onUnknown: 'else' не срабатывает, ждём данные\nconst LOG_SIZE = 200;\nconst now = Date.now();\nconst out = [[], [], null, []];\n\nfunction getS() {\n  let s = flow.get('scn');\n  if (!s) {\n    s = {\n      raw: null, compiled: null, startedAt: now,\n      values: {}, st: {}, claims: {}, rate: {}, rateWarned: {}, log: [],\n    };\n    flow.set('scn', s);\n  }\n  return s;\n}\nconst S = getS();\nconst nr = global.get('nr');\n\nfunction log(id, ev, text, important = true) {\n  const e = { t: new Date(now).toISOString(), id, ev, text };\n  S.log.push(e);\n  if (S.log.length > LOG_SIZE) S.log.splice(0, S.log.length - LOG_SIZE);\n  if (important) out[3].push({ topic: `${id}: ${ev}`, payload: e });\n}\n\nfunction findSc(id) {\n  return S.compiled ? S.compiled.list.find((x) => x.id === id) : null;\n}\n\n// ── Загрузка сценариев ────────────────────────────────────────────────\nfunction load(raw, source) {\n  const prev = S.compiled;\n  S.raw = raw;\n  if (!nr) {\n    S.compiled = null;\n    node.status({ fill: 'grey', shape: 'ring', text: 'ждём конфигурацию устройств' });\n    return;\n  }\n  const c = SCN.compile(raw, nr);\n  // Состояние неизменённых сценариев сохраняется; изменённые и удалённые начинают заново\n  for (const id of Object.keys(S.st)) {\n    if (!prev || !c.raws[id] || prev.raws[id] !== c.raws[id] || !c.list.find((x) => x.id === id)) delete S.st[id];\n  }\n  for (const [key, cl] of Object.entries(S.claims)) {\n    if (cl.by !== 'manual' && !S.st[cl.by]) delete S.claims[key];\n  }\n  S.compiled = c;\n  for (const [id, errs] of Object.entries(c.invalid)) {\n    node.warn(`сценарий ${id}: ${errs.join('; ')} — отключён`);\n    log(id, 'ошибка', errs.join('; '));\n  }\n  log('*', 'загружено', `${source}: сценариев ${c.list.length}, с ошибками ${Object.keys(c.invalid).length}`);\n}\n\nfunction parseRaw(p) {\n  if (typeof p === 'string' || Buffer.isBuffer(p)) {\n    try {\n      return JSON.parse(p.toString());\n    } catch (e) {\n      node.error(`сценарии: некорректный JSON (${e.message})`, msg);\n      return undefined;\n    }\n  }\n  return p && typeof p === 'object' ? p : undefined;\n}\n\n// ── Команды ───────────────────────────────────────────────────────────\n// Точку держит сценарий старшего приоритета, пока его состояние не сменилось;\n// после ручной команды — каждый сценарий ждёт свой manualOverrideSec\nfunction blockedBy(sc, key) {\n  const cl = S.claims[key];\n  if (!cl) return null;\n  if (cl.by === 'manual') return now - cl.ts < sc.opt.overrideSec * 1000 ? 'ручное управление' : null;\n  if (cl.by === sc.id || cl.priority <= sc.priority) return null;\n  const holder = findSc(cl.by);\n  const hs = S.st[cl.by];\n  return holder && holder.enabled && hs && hs.active === cl.state ? `сценарий «${holder.title}»` : null;\n}\n\n// Сценарий снова применяет текущее состояние к точке (точку отпустили)\nfunction reapply(sc, key) {\n  const st = S.st[sc.id];\n  if (!sc.enabled || !st || st.active === null) return;\n  for (const act of (st.active ? sc.then : sc.else)) {\n    if (act && act.k === 'set' && act.key === key && !act.delaySec) execSet(sc, act, st.active);\n  }\n}\n\nfunction releaseClaims(sc, state) {\n  const keep = new Set((state ? sc.then : sc.else).filter((a) => a && a.k === 'set').map((a) => a.key));\n  const freed = [];\n  for (const [key, cl] of Object.entries(S.claims)) {\n    if (cl.by === sc.id && !keep.has(key)) {\n      delete S.claims[key];\n      freed.push(key);\n    }\n  }\n  return freed;\n}\n\nfunction rateOk(key, settings) {\n  const list = (S.rate[key] || []).filter((t) => now - t < 60000);\n  S.rate[key] = list;\n  if (list.length < settings.maxCommandsPerMin) {\n    list.push(now);\n    delete S.rateWarned[key];\n    return true;\n  }\n  return false;\n}\n\nfunction execSet(sc, act, state) {\n  const point = nr.points[act.key];\n  if (!point) return;\n  const why = blockedBy(sc, act.key);\n  if (why) {\n    log(sc.id, 'пропуск', `${point.item_name}: точку держит ${why}`, false);\n    return;\n  }\n  const value = SCN.actionValue(act, S.values);\n  if (value === undefined) {\n    log(sc.id, 'пропуск', `${point.item_name}: нет значения источника`);\n    return;\n  }\n  if (sc.mode === 'test') {\n    log(sc.id, 'тест', `${point.room}/${point.item_name} ← ${JSON.stringify(value)}`);\n    return;\n  }\n  const settings = S.compiled.settings;\n  if (!rateOk(act.key, settings)) {\n    if (!S.rateWarned[act.key]) {\n      S.rateWarned[act.key] = true;\n      out[1].push({ payload: { severity: 'warning', title: 'Сценарии', room: point.room, item_name: point.item_name,\n        message: `Слишком частые команды в ${point.room}/${point.item_name} (больше ${settings.maxCommandsPerMin} в минуту) — проверьте сценарии` } });\n    }\n    log(sc.id, 'ограничение', `${point.item_name}: больше ${settings.maxCommandsPerMin} команд в минуту`);\n    return;\n  }\n  S.claims[act.key] = { by: sc.id, priority: sc.priority, state, ts: now };\n  out[0].push({\n    topic: `scenario/${sc.id}`,\n    payload: {\n      type: 'post', request: point.request, name: nr.dID,\n      payload: { room: point.room, item_name: point.item_name, setKey: point.item_name, value, source: 'scenario', scenario: sc.id },\n    },\n  });\n  log(sc.id, 'команда', `${point.room}/${point.item_name} ← ${JSON.stringify(value)}`);\n}\n\nfunction exec(sc, act, state, flags = {}) {\n  if (act.k === 'set') return execSet(sc, act, state);\n  if (act.k === 'notify') {\n    if (flags.start || flags.repeat) return; // оповещения — только на настоящем переходе\n    if (sc.mode === 'test') return log(sc.id, 'тест', `оповещение: ${act.text}`);\n    out[1].push({ payload: { message: act.text, severity: act.severity, level: act.level, title: sc.title } });\n    log(sc.id, 'оповещение', act.text);\n  }\n}\n\nfunction runActions(sc, st, state, flags) {\n  st.lastRun = now;\n  for (const act of (state ? sc.then : sc.else)) {\n    if (!act) continue;\n    if (act.delaySec > 0) {\n      if (!flags.repeat) st.pending.push({ at: now + act.delaySec * 1000, act, state }); // повтор отложенные не трогает\n      continue;\n    }\n    exec(sc, act, state, flags);\n  }\n}\n\n// ── Вычисление сценария ───────────────────────────────────────────────\nfunction step(sc) {\n  if (!sc.enabled) return;\n  const st = S.st[sc.id] = S.st[sc.id] || { active: null, since: now, mem: {}, pending: [], lastRun: 0 };\n  const settings = S.compiled.settings;\n  let r = SCN.evaluate(sc.when, { values: S.values, now, tzOffsetMin: settings.tzOffsetMin, startedAt: S.startedAt, mem: st.mem });\n  if (r === null) {\n    if (sc.opt.onUnknown !== 'else' || now - S.startedAt < STARTUP_GRACE_MS) return;\n    r = false;\n  }\n  if (st.active === null) {\n    st.active = r;\n    st.since = now;\n    log(sc.id, r ? 'старт: активен' : 'старт: неактивен', sc.opt.onStart === 'apply' ? 'применено' : 'без действий');\n    if (sc.opt.onStart === 'apply') runActions(sc, st, r, { start: true });\n    return;\n  }\n  if (r !== st.active) {\n    const hold = (st.active ? sc.opt.minOnSec : sc.opt.minOffSec) * 1000;\n    if (now - st.since < hold) return; // минимальное время в состоянии\n    st.active = r;\n    st.since = now;\n    st.pending = st.pending.filter((p) => p.state === r); // отложенные действия прежнего состояния отменяются\n    log(sc.id, r ? 'сработал' : 'отпустил', r ? 'then' : 'else');\n    const freed = releaseClaims(sc, r);\n    runActions(sc, st, r, {});\n    // Освобождённые точки применяют другие сценарии (старший приоритет — первым)\n    for (const key of freed) {\n      for (const other of S.compiled.list) if (other !== sc && other.targets.includes(key) && !S.claims[key]) reapply(other, key);\n    }\n    return;\n  }\n  if (sc.opt.repeatSec > 0 && now - st.lastRun >= sc.opt.repeatSec * 1000) runActions(sc, st, r, { repeat: true });\n}\n\nfunction runPending() {\n  for (const sc of S.compiled.list) {\n    const st = S.st[sc.id];\n    if (!st || !st.pending.length) continue;\n    const due = st.pending.filter((p) => p.at <= now);\n    st.pending = st.pending.filter((p) => p.at > now);\n    for (const p of due) if (p.state === st.active && sc.enabled) exec(sc, p.act, p.state, {});\n  }\n}\n\n// Окончилось ручное управление для сценария → он применяет своё состояние к точке\nfunction expireManual() {\n  for (const [key, cl] of Object.entries(S.claims)) {\n    if (cl.by !== 'manual') continue;\n    const users = S.compiled.list.filter((sc) => sc.targets.includes(key));\n    for (const sc of users) {\n      if (cl.done.includes(sc.id) || now - cl.ts < sc.opt.overrideSec * 1000) continue;\n      cl.done.push(sc.id);\n      reapply(sc, key);\n      if (S.claims[key] !== cl) break; // точку занял сценарий\n    }\n    if (S.claims[key] === cl && users.every((sc) => cl.done.includes(sc.id))) delete S.claims[key];\n  }\n}\n\nfunction manualCommand(m) {\n  const p = m.payload || {};\n  if (p.source === 'scenario') return;\n  const room = firstOf(p.room);\n  const item = m.request === 'setpoints'\n    ? (p.setKey || p.item_name || (p.key !== undefined ? `s${p.key}` : null))\n    : (p.item_name || p.key || null);\n  if (!room || !item) return;\n  const key = itemKey(m.request, room, item);\n  const value = p.value !== undefined ? p.value : p.item_value;\n  // Виртуальная уставка приложения (нет в devices.json): значение известно только из команд\n  if (!nr || !nr.points[key]) {\n    if (value !== undefined) S.values[key] = { value: typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : value, ts: now };\n    return true;\n  }\n  const users = S.compiled ? S.compiled.list.filter((sc) => sc.targets.includes(key)) : [];\n  if (users.length) {\n    S.claims[key] = { by: 'manual', ts: now, done: [] };\n    const sec = Math.max(...users.map((sc) => sc.opt.overrideSec));\n    log('*', 'ручное управление', `${room}/${item}: сценарии не меняют точку до ${Math.round(sec / 60)} мин (у каждого свой срок)`);\n  }\n  return false;\n}\n\n// ── Разбор входа ──────────────────────────────────────────────────────\nconst topic = String(msg.topic || '');\nlet evalAll = false;\nlet changedKeys = null;\n\nif (topic === 'scenarios/file') {\n  const raw = parseRaw(msg.payload);\n  if (raw === undefined) return null;\n  // Копия с сервера важнее локального файла: файл читается, только пока сервер ничего не прислал\n  if (S.source === 'server') {\n    node.status({ fill: 'blue', shape: 'dot', text: 'файл пропущен: действуют сценарии сервера' });\n    return null;\n  }\n  S.source = 'file';\n  load(raw, 'файл');\n  evalAll = true;\n} else if (topic === 'post/scenarios') {\n  const raw = msg.payload && msg.payload.payload;\n  if (!raw || typeof raw !== 'object') return null;\n  S.source = 'server';\n  load(raw, 'сервер');\n  const file = flow.get('scnFile');\n  if (file) out[2] = { filename: file, payload: JSON.stringify(raw, null, 2) }; // копия на случай работы без сервера\n  evalAll = true;\n} else if (topic === 'config') {\n  if (S.raw) load(S.raw, 'новая конфигурация устройств');\n  S.st = {};\n  evalAll = true;\n} else if (topic === 'values') {\n  const ts = msg.ts || now;\n  changedKeys = [];\n  for (const x of Array.isArray(msg.payload) ? msg.payload : []) {\n    const prev = S.values[x.key];\n    if (!prev || prev.value !== x.value) changedKeys.push(x.key);\n    S.values[x.key] = { value: x.value, ts };\n  }\n} else if (topic === 'post/setpoints' || topic === 'post/system') {\n  if (manualCommand(msg.payload || {})) evalAll = true;\n} else if (topic === 'tick') {\n  evalAll = true;\n} else if (topic === 'dump') {\n  const c = S.compiled;\n  const list = c ? c.list.map((sc) => {\n    const st = S.st[sc.id] || {};\n    return {\n      id: sc.id, title: sc.title, enabled: sc.enabled, mode: sc.mode, priority: sc.priority,\n      active: st.active === undefined ? null : st.active,\n      since: st.since ? new Date(st.since).toISOString() : null,\n      pending: (st.pending || []).length,\n    };\n  }) : [];\n  return [null, null, null, { topic: 'Сценарии', payload: {\n    source: S.source || null, scenarios: list, invalid: c ? c.invalid : {}, claims: S.claims,\n    values: Object.keys(S.values).length, log: S.log.slice(-30),\n  } }];\n}\n\nif (S.compiled && nr) {\n  if (topic === 'tick') {\n    expireManual();\n    runPending();\n  }\n  for (const sc of S.compiled.list) {\n    if (evalAll || (changedKeys && sc.refs.some((k) => changedKeys.includes(k)))) step(sc);\n  }\n  const active = S.compiled.list.filter((sc) => S.st[sc.id] && S.st[sc.id].active === true).length;\n  const bad = Object.keys(S.compiled.invalid).length;\n  node.status({\n    fill: bad ? 'yellow' : 'green',\n    shape: 'dot',\n    text: `сценариев ${S.compiled.list.length}, активно ${active}${bad ? `, с ошибками ${bad}` : ''}${S.source === 'server' ? ' (сервер)' : ''}`,\n  });\n}\n\nreturn [out[0].length ? out[0] : null, out[1].length ? out[1] : null, out[2], out[3].length ? out[3] : null];\n",
+    "outputs": 4,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "c7c93ed655497f6c"
+      ],
+      [
+        "eab44e0fc0d1123f"
+      ],
+      [
+        "d24096537f53c42e"
+      ],
+      [
+        "3dd94b758929c5b9"
+      ]
+    ]
+  },
+  {
+    "id": "d24096537f53c42e",
+    "type": "file",
+    "z": "3a41ef95c74fbb19",
+    "name": "Запись сценариев",
+    "x": 890,
+    "y": 260,
+    "filename": "",
+    "appendNewline": false,
+    "createDir": true,
+    "overwriteFile": "true",
+    "encoding": "utf8",
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "3dd94b758929c5b9",
+    "type": "debug",
+    "z": "3a41ef95c74fbb19",
+    "name": "Журнал сценариев",
+    "x": 890,
+    "y": 300,
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  },
+  {
+    "id": "3d06d83d35c1bf1d",
+    "type": "catch",
+    "z": "3a41ef95c74fbb19",
+    "name": "Ошибки вкладки",
+    "x": 140,
+    "y": 480,
+    "scope": null,
+    "uncaught": true,
+    "wires": [
+      [
+        "19f9a1d8d765923e"
+      ]
+    ]
+  },
+  {
+    "id": "19f9a1d8d765923e",
+    "type": "debug",
+    "z": "3a41ef95c74fbb19",
+    "name": "Ошибки",
+    "x": 600,
+    "y": 450,
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "wires": []
+  }
+]
