@@ -1,4 +1,4 @@
-LOG_LEVEL=dev                      # error | info (по умолчанию, = production) | dev
+LOG_LEVEL=info                     # error | info (по умолчанию, = production) | dev — только для отладки: пишет каждое сообщение и запрос Modbus
 NODERED_ENABLED=true
 MODBUS_ENABLED=true
 
@@ -7,6 +7,11 @@ SERVER_PORT=3010
 WSR_PORT_IN=9200
 WSR_HOST=127.0.0.1                  # интерфейс NodeRED WS (канал без аутентификации); 0.0.0.0 — все, только за файрволом
 WSD_PORT_IN=9202
+WS_MAX_PAYLOAD_KB=1024             # максимальный размер входящего WS-сообщения (NodeRED и Dashboard), КБ
+
+# ── Здоровье процесса (services/healthMonitor.js) ─────────────────────
+HEALTH_LOG_INTERVAL_MIN=5          # строка [health] в лог: память, задержка цикла событий, соединения; 0 — выключить
+HEALTH_STALL_MS=2000               # цикл событий занят дольше — ошибка в лог («жив, но не отвечает»)
 
 # ── Демо-период и техническое обслуживание ─────────────────────────────
 # Даты — ГГГГ-ММ-ДД или ДД.ММ.ГГГГ, наступают в 00:00 по Москве. После правки — перезапуск сервера.
@@ -72,7 +77,8 @@ MODBUS_RTU_CONF=./modBus/modbusConf.json
 # ── Видеонаблюдение ────────────────────────────────────────────────────
 VIDEO_ENABLED=true
 VIDEO_CAMERAS_FILE=                # список камер 1–16 (по умолчанию $DATA_DIR/cameras.json, образец — cameras.example.json)
-VIDEO_MOCK_CAMERAS=4               # нет файла камер → он создаётся с N муляжами (0–16, 0 — не создавать); см. docs/cameras.md
+VIDEO_MOCK_CAMERAS=0               # нет файла камер → он создаётся с N муляжами (0–16, 0 — не создавать); см. docs/cameras.md
+                                   # муляж — постоянно работающий ffmpeg (нагрузка на CPU); на рабочем объекте — 0
 # Устарело: при создании cameras.json адрес попадёт в файл первой камерой (cam01), дальше не используется
 VIDEO_RTSP_URL=                    # rtsp://user:pass@host:554/stream (пароль кодируйте: @ → %40)
 # Кто видит камеры без своего "dID" в cameras.json (и муляжи):

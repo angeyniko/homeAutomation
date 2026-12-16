@@ -99,6 +99,43 @@ describe('ConfigStore Service', () => {
       expect(events).toEqual(tmps.flatMap((t) => [`write ${t}`, `rename ${t}`]));
       expect(require('../../services/configStore').fileCache.get(mockFilePath)).toEqual({ n: 3 });
     });
+
+    // Регрессия: раньше запись заменяла объект в кэше копией, и обработчик, взявший объект
+    // до замены, затирал изменения, сделанные через новую копию (потеря обновлений).
+    it('изменения обработчиков с пересекающимися чтениями не теряются', async () => {
+      fs.access.mockResolvedValue();
+      fs.writeFile.mockResolvedValue();
+      fs.rename.mockResolvedValue();
+      require('../../services/configStore').fileCache.set(mockFilePath, { room1: {} });
+
+      const b = await readFileSafely(mockDID);              // B прочитал и ещё не записал
+      const a = await readFileSafely(mockDID);
+      a.data.room1.a = 1;
+      await writeFileSafely(a.filePath, JSON.stringify(a.data));
+      const c = await readFileSafely(mockDID);              // C прочитал после записи A
+      c.data.room1.c = 1;
+      await writeFileSafely(c.filePath, JSON.stringify(c.data));
+      b.data.room1.b = 1;                                    // B дописывает последним
+      await writeFileSafely(b.filePath, JSON.stringify(b.data));
+
+      const lastWritten = JSON.parse(fs.writeFile.mock.calls.at(-1)[1]);
+      expect(lastWritten).toEqual({ room1: { a: 1, b: 1, c: 1 } });
+      expect(require('../../services/configStore').fileCache.get(mockFilePath)).toEqual({ room1: { a: 1, b: 1, c: 1 } });
+    });
+
+    it('запись нового объекта (copy-on-write) обновляет кэш на месте', async () => {
+      fs.access.mockResolvedValue();
+      fs.writeFile.mockResolvedValue();
+      fs.rename.mockResolvedValue();
+      const { fileCache } = require('../../services/configStore');
+      fileCache.set(mockFilePath, { old: 1 });
+      const held = (await readFileSafely(mockDID)).data;
+
+      await writeFileSafely(mockFilePath, JSON.stringify({ fresh: 2 }));
+
+      expect(fileCache.get(mockFilePath)).toBe(held);
+      expect(held).toEqual({ fresh: 2 });
+    });
   });
 
   describe('readFileSafely', () => {

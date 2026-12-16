@@ -1,5 +1,6 @@
 // tests/unit/wsManager.test.js
 const wsManager = require('../../classes/wsManager');
+const logger = require('../../services/logger.js');
 
 // Выносим тестовые данные в отдельные константы
 const TEST_DATA = {
@@ -100,9 +101,14 @@ describe('WsManager', () => {
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'error').mockImplementation(() => {});
     jest.spyOn(console, 'warn').mockImplementation(() => {});
+    // wsManager пишет через logger: включаем все уровни, чтобы проверять сообщения через console
+    process.env.LOG_LEVEL = 'dev';
+    logger.initLogging();
   });
 
   afterEach(() => {
+    process.env.LOG_LEVEL = 'none';
+    logger.initLogging();
     jest.restoreAllMocks();
     // Дополнительная очистка на всякий случай
     wsManager.cleanup('VUE_connections');
@@ -1906,15 +1912,12 @@ describe('WsManager', () => {
         // Act
         wsManager.getConnection('VUE_connections', clientId);
         
-        // Assert
-        expect(consoleLogSpy).toHaveBeenCalledWith(
-            expect.stringContaining('[WsManager] - getConnection - 📋 Информация о клиенте:')
-        );
-        
-        // Проверяем что логируются ключевые детали
+        // Assert: одна строка с ключевыми деталями (уровень dev)
         const logCalls = consoleLogSpy.mock.calls;
         const hasClientInfo = logCalls.some(call => 
-            call[0] && typeof call[0] === 'string' && call[0].includes('ID клиента:')
+            call[0] && typeof call[0] === 'string' &&
+            call[0].includes('[WsManager] - getConnection - ') &&
+            call[0].includes(clientId) && call[0].includes('logging-device')
         );
         
         expect(hasClientInfo).toBe(true);
@@ -2661,7 +2664,7 @@ describe('WsManager', () => {
       const logCalls = consoleLogSpy.mock.calls;
       const hasSendLog = logCalls.some(call => 
         call[0] && typeof call[0] === 'string' && 
-        call[0].includes('sendToConnection - 📨 Отправляем сообщение')
+        call[0].includes('sendToConnection - отправлено log-type/log-request')
       );
       
       expect(hasSendLog).toBe(true);
@@ -2692,7 +2695,7 @@ describe('WsManager', () => {
       // Ищем любой вызов который содержит информацию об отправке
       const hasSuccessLog = logCalls.some(call => 
         call[0] && typeof call[0] === 'string' && 
-        call[0].includes('Отправлено сообщение')
+        call[0].includes('sendToConnection - отправлено success-type/success-request')
       );
       
       expect(hasSuccessLog).toBe(true);
@@ -2755,8 +2758,7 @@ describe('WsManager', () => {
         
         // Assert
         expect(consoleErrorSpy).toHaveBeenCalledWith(
-            expect.stringContaining('[WsManager] - sendToConnection - Error sending to'),
-            expect.any(Error)
+            expect.stringMatching(/\[WsManager\] - sendToConnection - Error sending to .*Send failed/)
         );
         
         consoleErrorSpy.mockRestore();

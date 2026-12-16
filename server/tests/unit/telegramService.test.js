@@ -508,3 +508,19 @@ describe('telegramService: жизненный цикл и форматирова
     expect(text).toContain('⚠️');
   });
 });
+
+describe('telegramService: память', () => {
+  // Записи лимита частоты и незавершённых регистраций создаются для любого чата и раньше не удалялись
+  test('записи чатов, которые замолчали, удаляются через минуту', async () => {
+    const { service, say, time } = setup();
+    for (let id = 1; id <= 20; id++) await say('привет', 1000 + id); // 20 незнакомых чатов
+    expect(service.getStats().rateKeys).toBe(20);
+    expect(service.getStats().dialogs).toBe(20);
+
+    time.t += config.TELEGRAM_DIALOG_TTL_MS + 1; // и минута лимита, и срок диалога прошли
+    await say('/help', 42);
+
+    expect(service.getStats().rateKeys).toBe(1); // остался только активный чат
+    expect(service.getStats().dialogs).toBe(0);
+  });
+});

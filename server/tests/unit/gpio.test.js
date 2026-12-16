@@ -144,6 +144,28 @@ describe('GpioManager', () => {
       const value = gpioManager.readPin(1);
       expect(value).toBeNull();
     });
+
+    // Опрос идёт раз в 500 мс: лог на каждое чтение заполнял диск (сотни тысяч строк в сутки)
+    it('успешное чтение не пишет в лог, повторяющаяся ошибка пишется один раз', () => {
+      const logger = require('../../services/logger.js');
+      const info = jest.spyOn(logger, 'logInfoMessage');
+      const error = jest.spyOn(logger, 'logErrorMessage');
+      fs.existsSync.mockReturnValue(true);
+      fs.readFileSync.mockReturnValue('1');
+      for (let i = 0; i < 5; i++) gpioManager.readPin(1);
+      expect(info).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+
+      fs.existsSync.mockReturnValue(false);
+      for (let i = 0; i < 5; i++) gpioManager.readPin(1);
+      expect(error).toHaveBeenCalledTimes(1);
+
+      fs.existsSync.mockReturnValue(true);
+      gpioManager.readPin(1);
+      fs.existsSync.mockReturnValue(false);
+      gpioManager.readPin(1);
+      expect(error).toHaveBeenCalledTimes(2); // после восстановления новая ошибка снова видна
+    });
   });
 
   describe('watchPin', () => {

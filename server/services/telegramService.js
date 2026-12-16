@@ -227,10 +227,25 @@ function createTelegramService({
 
   const attemptsLeft = (chatId) => config.TELEGRAM_BAD_CODE_LIMIT - (failures.get(chatId)?.count || 0);
 
+  // Записи лимита частоты и незавершённых регистраций появляются для любого чата, написавшего боту
+  // (в том числе чужого), и раньше не удалялись. Раз в минуту убираем устаревшие.
+  let lastPurge = now();
+  function purgeStale(t) {
+    if (t - lastPurge < 60000) return;
+    lastPurge = t;
+    for (const [key, list] of rates) {
+      if (!list.length || t - list[list.length - 1] >= 60000) rates.delete(key);
+    }
+    for (const [chatId, d] of dialogs) {
+      if (d.expires <= t) dialogs.delete(chatId);
+    }
+  }
+
   // Лимит частоты: сообщения — TELEGRAM_RATE_PER_MIN в минуту; нажатия кнопок считаются отдельно
   // и с лимитом втрое больше (одно изменение через /set — 5–8 нажатий)
   function allowRate(chatId, kind = 'message') {
     const t = now();
+    purgeStale(t);
     const key = `${kind}:${chatId}`;
     const limit = config.TELEGRAM_RATE_PER_MIN * (kind === 'button' ? 3 : 1);
     const list = (rates.get(key) || []).filter((ts) => t - ts < 60000);
@@ -689,6 +704,8 @@ function createTelegramService({
     sendNotificationEvent,
     isBlocked,
     isStarted: () => started,
+    // Размеры внутренних карт — для наблюдения за ростом памяти
+    getStats: () => ({ rateKeys: rates.size, dialogs: dialogs.size, linkCodes: linkCodes.size, blocked: failures.size }),
   };
 }
 

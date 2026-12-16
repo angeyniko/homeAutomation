@@ -48,11 +48,28 @@ async function ensureDataDir() {
         if (err.code === 'ENOENT') {
             await fs.mkdir(dataDir, { recursive: true });
             logger.logDevMessage(`[ConfigStore] - 📂 Создана директория: ${dataDir}`);
-            //console.log(`[ConfigStore] - 📂 Создана директория: ${dataDir}`);
         } else {
             throw err;
         }
     }
+}
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Кэш — единственный источник актуального состояния файла. Обработчики читают объект из кэша,
+// меняют его на месте и сразу (синхронно) запрашивают запись. Поэтому объект в кэше не заменяется
+// новым, а обновляется на месте: иначе обработчик, получивший объект до замены, менял бы
+// устаревшую копию и его запись затирала бы чужие изменения (потеря обновлений).
+function updateCache(filePath, value) {
+    const cur = fileCache.get(filePath);
+    if (cur === value) return cur;
+    if (isPlainObject(cur) && isPlainObject(value)) {
+        for (const k of Object.keys(cur)) delete cur[k];
+        Object.assign(cur, value);
+        return cur;
+    }
+    fileCache.set(filePath, value);
+    return value;
 }
 
 // Записи в один файл выполняются строго по очереди, у каждой свой временный файл:
@@ -64,14 +81,21 @@ let tmpSeq = 0;
 async function writeNow(filePath, content) {
     await ensureDataDir();
     const tempPath = `${filePath}.${process.pid}.${++tmpSeq}.tmp`;
-    await fs.writeFile(tempPath, content);
-    await fs.rename(tempPath, filePath);
-    fileCache.set(filePath, JSON.parse(content));
+    try {
+        await fs.writeFile(tempPath, content);
+        await fs.rename(tempPath, filePath);
+    } catch (err) {
+        // Не оставляем мусор (например, при переполненном диске)
+        try { await fs.unlink(tempPath); } catch { /* временного файла может не быть */ }
+        throw err;
+    }
 }
 
 async function writeFileSafely(filePath, content) {
     assertInsideDataDir(filePath);
     logger.logDevMessage(`[ConfigStore] - writeFileSafely - записываем ${filePath}`);
+    // Кэш обновляется в момент запроса записи (в порядке запросов), а не по её завершении
+    updateCache(filePath, JSON.parse(content));
 
     const prev = writeChains.get(filePath) || Promise.resolve();
     const run = prev.catch(() => {}).then(() => writeNow(filePath, content));
@@ -91,22 +115,21 @@ async function readFileSafely(dID, typeConfig = 'config') {
     if (!CONFIG_TYPES.includes(typeConfig)) {
         throw new Error(`Неизвестный тип конфигурации: ${typeConfig}`);
     }
-    await ensureDataDir();
     const filePath = resolveConfigPath(dID, typeConfig);
-    logger.logDevMessage(`[ConfigStore] - readFileSafely - читаем ${filePath}`);
 
-    // Проверяем кэш
+    // Проверяем кэш (без обращения к диску: чтение из кэша идёт на каждое значение датчика)
     if (fileCache.has(filePath)) {
-        const data = fileCache.get(filePath);
-        console.log(`[ConfigStore] - readFileSafely - 📂 Возвращаем данные из кэша ${filePath}, ${data}`);
-        return { data, dataDir, filePath };
+        return { data: fileCache.get(filePath), dataDir, filePath };
     }
 
+    await ensureDataDir();
+    logger.logDevMessage(`[ConfigStore] - readFileSafely - читаем с диска ${filePath}`);
     try {
         const fileData = await fs.readFile(filePath, 'utf8');
+        // Пока шло чтение, файл мог попасть в кэш (параллельный запрос или запись) — берём кэш
+        if (fileCache.has(filePath)) return { data: fileCache.get(filePath), dataDir, filePath };
         const data = JSON.parse(fileData);
         fileCache.set(filePath, data);
-        console.log(`[ConfigStore] - readFileSafely - 📂 Получаем данные из хранилища ${data}`);
         return { data, dataDir, filePath };
     } catch (error) {
         let initData;
@@ -135,14 +158,11 @@ async function readFileSafely(dID, typeConfig = 'config') {
             } else {
                 initData = {};
             }
-            console.log(`[ConfigStore] - readFileSafely - 📂 Конфигурация ${typeConfig} отсутствует Создаем новый файл ${filePath}`);
-            console.log(`[ConfigStore] - readFileSafely - 📂 Данные: ${JSON.stringify(initData)}`);
-
-            // ВАЖНО: Записываем файл на диск!
+            logger.logInfoMessage(`[ConfigStore] - конфигурация ${typeConfig} отсутствует, создаём ${filePath}`);
+            // Параллельный запрос мог уже создать файл — не перезаписываем
+            if (fileCache.has(filePath)) return { data: fileCache.get(filePath), dataDir, filePath };
             await writeFileSafely(filePath, JSON.stringify(initData, null, 2));
-            
-            fileCache.set(filePath, initData);
-            return { data: initData, dataDir, filePath };
+            return { data: fileCache.get(filePath), dataDir, filePath };
             
         } else if (error instanceof SyntaxError) {
             // Ошибка парсинга JSON
@@ -156,13 +176,10 @@ async function readFileSafely(dID, typeConfig = 'config') {
                 initData = {};
             }
             
-            console.log(`[ConfigStore] - readFileSafely - 📂 Восстанавливаем поврежденный файл ${filePath}`);
-            
-            // ВАЖНО: Записываем исправленный файл на диск!
+            logger.logErrorMessage(`[ConfigStore] - восстанавливаем повреждённый файл ${filePath}`);
+            if (fileCache.has(filePath)) return { data: fileCache.get(filePath), dataDir, filePath };
             await writeFileSafely(filePath, JSON.stringify(initData, null, 2));
-            
-            fileCache.set(filePath, initData);
-            return { data: initData, dataDir, filePath };
+            return { data: fileCache.get(filePath), dataDir, filePath };
         } else {
             throw error;
         }

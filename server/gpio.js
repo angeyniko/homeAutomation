@@ -5,6 +5,7 @@
 'use strict';
 
 const fs = require('fs');
+const logger = require('./services/logger.js');
 
 class GpioManager {
   constructor(deviceName, configPath) {
@@ -17,6 +18,7 @@ class GpioManager {
       this.deviceConfig = null;
     }
     this.watchers = []; // Для хранения функций остановки отслеживания
+    this.readFailing = new Set(); // пины, ошибка чтения которых уже записана в лог
   }
 
   // Загрузка конфигурации из файла
@@ -25,7 +27,7 @@ class GpioManager {
       const gpioConfigFile = fs.readFileSync(this.configPath, 'utf8');
       return JSON.parse(gpioConfigFile);
     } catch (err) {
-      console.error('Ошибка при чтении конфигурационного файла:', err);
+      logger.logErrorMessage(`[GPIO] - ошибка чтения ${this.configPath}: ${err.message}`);
       return null;
     }
   }
@@ -34,7 +36,7 @@ class GpioManager {
   initializeGpio() {
     const deviceConfig = this.config[this.deviceName];
     if (!deviceConfig) {
-      console.error(`Конфигурация для устройства "${this.deviceName}" не найдена.`);
+      logger.logErrorMessage(`[GPIO] - конфигурация для устройства "${this.deviceName}" не найдена`);
       return null;
     }
     return deviceConfig;
@@ -44,18 +46,18 @@ class GpioManager {
     const directionPath = `/sys/class/gpio/gpio${pin}/direction`;
     try {
       fs.writeFileSync(directionPath, direction);
-      console.log(`Направление GPIO ${pin} установлено в "${direction}"`);
+      logger.logDevMessage(`[GPIO] - направление GPIO ${pin}: "${direction}"`);
     } catch (err) {
-      console.error(`Ошибка при настройке направления GPIO ${pin}:`, err);
+      logger.logErrorMessage(`[GPIO] - ошибка настройки направления GPIO ${pin}: ${err.message}`);
     }
   }
 
   gpioExport(pin) {
     try {
       fs.writeFileSync('/sys/class/gpio/export', pin.toString());
-      console.log(`GPIO ${pin} успешно экспортирован`);
+      logger.logDevMessage(`[GPIO] - GPIO ${pin} экспортирован`);
     } catch (err) {
-      console.error(`Ошибка при экспорте GPIO ${pin}:`, err);
+      logger.logErrorMessage(`[GPIO] - ошибка экспорта GPIO ${pin}: ${err.message}`);
     }
   }
 
@@ -68,12 +70,12 @@ class GpioManager {
       try {
         if (fs.existsSync(`/sys/class/gpio/gpio${pin}`)) {
           fs.writeFileSync('/sys/class/gpio/unexport', pin.toString());
-          console.log(`GPIO ${pin} успешно освобожден`);
+          logger.logDevMessage(`[GPIO] - GPIO ${pin} освобождён`);
         } else {
-          console.log(`GPIO ${pin} уже освобожден или не существует`);
+          logger.logDevMessage(`[GPIO] - GPIO ${pin} уже освобождён или не существует`);
         }
       } catch (err) {
-        console.error(`Ошибка при освобождении GPIO ${pin}:`, err);
+        logger.logErrorMessage(`[GPIO] - ошибка освобождения GPIO ${pin}: ${err.message}`);
       }
     });
   }
@@ -85,7 +87,7 @@ class GpioManager {
     this.deviceConfig.outputPins.forEach(pin => {
       this.gpioExport(pin);
       this.gpioSetDirection(pin, 'out');
-      console.log(`GPIO ${pin} настроен как выход.`);
+      logger.logInfoMessage(`[GPIO] - GPIO ${pin} настроен как выход`);
     });
   }
 
@@ -96,7 +98,7 @@ class GpioManager {
     this.deviceConfig.inputPins.forEach(pin => {
       this.gpioExport(pin);
       this.gpioSetDirection(pin, 'in');
-      console.log(`GPIO ${pin} настроен как вход.`);
+      logger.logInfoMessage(`[GPIO] - GPIO ${pin} настроен как вход`);
     });
   }
 
@@ -106,44 +108,50 @@ class GpioManager {
     try {
       if (fs.existsSync(`/sys/class/gpio/gpio${pin}`)) {
         fs.writeFileSync(valuePath, value.toString());
-        console.log(`GPIO ${pin} установлен в`, value);
+        logger.logInfoMessage(`[GPIO] - GPIO ${pin} установлен в ${value}`);
       } else {
-        console.error(`GPIO ${pin} не существует или не экспортирован`);
+        logger.logErrorMessage(`[GPIO] - GPIO ${pin} не существует или не экспортирован`);
       }
     } catch (err) {
-      console.error(`Ошибка при записи GPIO ${pin}:`, err);
+      logger.logErrorMessage(`[GPIO] - ошибка записи GPIO ${pin}: ${err.message}`);
     }
   }
 
-  // Чтение значения с входного пина
+  // Чтение значения с входного пина. Вызывается опросом раз в 500 мс, поэтому успешное чтение
+  // не логируется, а ошибка пишется один раз — до следующего успешного чтения этого пина.
   readPin(pin) {
     const valuePath = `/sys/class/gpio/gpio${pin}/value`;
     try {
       if (fs.existsSync(valuePath)) {
         const value = fs.readFileSync(valuePath, 'utf8').trim();
-        console.log(`GPIO ${pin} значение:`, value);
+        if (this.readFailing.delete(pin)) logger.logInfoMessage(`[GPIO] - GPIO ${pin} снова читается`);
         return value;
-      } else {
-        console.error(`GPIO ${pin} не существует или не экспортирован`);
-        return null;
       }
+      this.reportReadError(pin, 'не существует или не экспортирован');
+      return null;
     } catch (err) {
-      console.error(`Ошибка при чтении GPIO ${pin}:`, err);
+      this.reportReadError(pin, err.message);
       return null;
     }
+  }
+
+  reportReadError(pin, message) {
+    if (this.readFailing.has(pin)) return;
+    this.readFailing.add(pin);
+    logger.logErrorMessage(`[GPIO] - ошибка чтения GPIO ${pin}: ${message}`);
   }
 
   // Отслеживание изменений состояния GPIO с дебаунсом
   watchPin(inputPin, checkTime = 500, debounceTime = 250) {
     if (!fs.existsSync(`/sys/class/gpio/gpio${inputPin}`)) {
-      console.error(`GPIO ${inputPin} не существует или не экспортирован`);
+      logger.logErrorMessage(`[GPIO] - GPIO ${inputPin} не существует или не экспортирован`);
       return null;
     }
 
     let previousValue = this.readPin(inputPin); // Сохраняем начальное состояние
     let lastChangeTime = 0; // Время последнего изменения состояния
 
-    console.log(`Начальное состояние GPIO ${inputPin}:`, previousValue);
+    logger.logInfoMessage(`[GPIO] - начальное состояние GPIO ${inputPin}: ${previousValue}`);
 
     // Периодическая проверка состояния
     const interval = setInterval(() => {
@@ -152,7 +160,7 @@ class GpioManager {
 
       // Проверяем, изменилось ли состояние и прошел ли дебаунс
       if (currentValue !== previousValue && currentTime - lastChangeTime > debounceTime) {
-        console.log(`Состояние GPIO ${inputPin} изменилось:`, previousValue, '->', currentValue);
+        logger.logInfoMessage(`[GPIO] - состояние GPIO ${inputPin} изменилось: ${previousValue} -> ${currentValue}`);
         previousValue = currentValue; // Обновляем предыдущее состояние
         lastChangeTime = currentTime; // Обновляем время последнего изменения
       }

@@ -23,7 +23,8 @@ const notificationService = require('./services/notificationService.js');
 const scenarioService = require('./services/scenarioService.js');
 const { createCommandGateway } = require('./services/commandGateway.js');
 
-const { addMessageToQueue, processAllQueues} = require('./services/messageStore.js');
+const { addMessageToQueue, processAllQueues, messageQueue } = require('./services/messageStore.js');
+const { createHealthMonitor, isLoopback } = require('./services/healthMonitor.js');
 const { handleAuth, handleGet, handlePost } = require('./services/messageHandlers.js');
 
 // conf.env загружается в services/authConfig.js (подключён выше)
@@ -64,9 +65,28 @@ for (const message of require('./services/serviceConfig.js').ERRORS) {
   logger.logErrorMessage(`[Serverapp] - ${message}`);
 }
 
+// Здоровье процесса: память, задержка цикла событий, соединения (services/healthMonitor.js)
+const healthMonitor = createHealthMonitor({
+  getCounts: () => {
+    const video = VIDEO_ENABLED ? videoHub.getStats() : null;
+    return {
+      VUE: wsManager.VUE_connections.size,
+      nRED: wsManager.nRED_connections.size,
+      'очередь dID': messageQueue.size,
+      ...(video ? { камер: video.cameras.length, 'видеоподписок': video.subscriptions } : {}),
+      ...(telegramService.get()?.getStats ? { 'telegram чатов': telegramService.get().getStats().rateKeys } : {}),
+    };
+  },
+});
+
 const app = express();
 const server = http.createServer(app);
 app.use(cors());
+// Состояние процесса — только с этой же машины: curl -s http://127.0.0.1:3010/health
+app.get('/health', (req, res) => {
+  if (!isLoopback(req.socket.remoteAddress)) return res.sendStatus(404);
+  res.json({ status: 'ok', ...healthMonitor.snapshot() });
+});
 app.use('/camera-events', motionClipService.router()); 
 app.use(express.json());
 
@@ -108,7 +128,9 @@ app.use(express.json());
 let isShuttingDown = false;
 let forceShutdownTimer;
 
-const handleShutdown = async () => {
+const SHUTDOWN_TIMEOUT_MS = 10000;
+
+const handleShutdown = async (exitCode = 0) => {
   if (isShuttingDown) {
     safeWrite('ℹ️ Завершение уже начато, ожидайте...');
     return;
@@ -116,9 +138,16 @@ const handleShutdown = async () => {
   
   isShuttingDown = true;
   safeWrite('\n🛑 Получен сигнал завершения. Начинаю остановку сервера...');
+  // Таймер ставится сразу: если остановка какого-то сервиса зависнет, процесс всё равно завершится
+  // (раньше таймер ставился только после остановки всех сервисов и при зависании не срабатывал)
+  forceShutdownTimer = setTimeout(() => {
+    safeWrite('⏱️ Принудительное завершение по таймауту');
+    process.exit(exitCode || 1);
+  }, SHUTDOWN_TIMEOUT_MS);
 
   try {
     // 0. Останавливаем heartbeat мониторинг
+    healthMonitor.stop();
     wsManager.stopHeartbeat();
     safeWrite('✅ Heartbeat monitoring stopped');
     await telegramService.stop();
@@ -208,16 +237,11 @@ const handleShutdown = async () => {
 
     // 4. Принудительно завершаем процесс после успешного закрытия всех сервисов
     safeWrite('🎯 Завершение выполнено успешно.');
-    process.exit(0);
+    process.exit(exitCode);
 
   } catch (error) {
     safeWrite(`⚠️ Критическая ошибка: ${error.message}`);
-  } finally {
-    // Таймер принудительного завершения (если процесс зависает)
-    forceShutdownTimer = setTimeout(() => {
-      safeWrite('⏱️ Принудительное завершение по таймауту');
-      process.exit(1);
-    }, 5000);
+    process.exit(exitCode || 1);
   }
 };
 
@@ -229,23 +253,39 @@ const safeWrite = (message) => {
 };
 
 // Обработчики сигналов
-process.on('SIGINT', () => handleShutdown());
-process.on('SIGTERM', () => handleShutdown());
+process.on('SIGINT', () => handleShutdown(0));
+process.on('SIGTERM', () => handleShutdown(0));
+
+// Необработанный отказ промиса: по умолчанию Node завершает процесс. Ошибка одной операции
+// (запись файла, отправка в Telegram) не должна останавливать дом — пишем в лог и работаем дальше.
+process.on('unhandledRejection', (reason) => {
+  logger.logErrorMessage(`[Serverapp] - unhandledRejection: ${reason?.stack || reason}`);
+});
+// Необработанное исключение: состояние процесса неизвестно — пишем в лог и корректно завершаемся
+// с кодом 1, systemd (Restart=always) перезапустит сервер.
+process.on('uncaughtException', (error) => {
+  logger.logErrorMessage(`[Serverapp] - uncaughtException: ${error?.stack || error}`);
+  handleShutdown(1);
+});
 
 
 const WebSocket = require('ws');
+
+// Максимальный размер входящего WS-сообщения. По умолчанию ws принимает до 100 МБ: одно такое
+// сообщение (до проверки входа) занимает сотни МБ памяти. Команды и конфигурации — единицы КБ.
+const WS_MAX_PAYLOAD = Math.max(16, parseInt(process.env.WS_MAX_PAYLOAD_KB, 10) || 1024) * 1024;
 
 //устанавливаем соединение через Web Socket
 let WSSNodeRED = null;
 if (NODERED_ENABLED) {
   // Канал NodeRED без аутентификации: по умолчанию слушаем только локальный интерфейс.
   // Если NodeRED на другой машине — WSR_HOST=<адрес интерфейса> и ограничение файрволом.
-  WSSNodeRED = new WebSocket.Server({ port: wsRedPORT, host: wsRedHOST });
+  WSSNodeRED = new WebSocket.Server({ port: wsRedPORT, host: wsRedHOST, maxPayload: WS_MAX_PAYLOAD });
   logger.logInfoMessage(`[Serverapp] - NodeRED WS слушает ${wsRedHOST}:${wsRedPORT}`);
 } else {
   logger.logInfoMessage('[Serverapp] - NodeRED отключён (NODERED_ENABLED=false)');
 }
-const WSSDash = new WebSocket.Server ({port:wsDashPORT, host: '0.0.0.0' });
+const WSSDash = new WebSocket.Server({ port: wsDashPORT, host: '0.0.0.0', maxPayload: WS_MAX_PAYLOAD });
 
 // Выполнение команд изменения — общее для приложения (WSSDash) и Telegram-бота
 const commandGateway = createCommandGateway({
@@ -257,8 +297,12 @@ const commandGateway = createCommandGateway({
   ],
 });
 
-console.log(`WebSocket servers are running nodeRed ws port:${wsRedPORT}`);
-console.log(`WebSocket servers are running  DashBoard (client) ws port:${wsDashPORT}`);
+logger.logInfoMessage(
+  `[Serverapp] - WebSocket: NodeRED порт ${wsRedPORT}, Dashboard порт ${wsDashPORT}, ` +
+  `максимальный размер сообщения ${WS_MAX_PAYLOAD / 1024} КБ`
+);
+
+healthMonitor.start();
 
 // ✅ ЗАПУСКАЕМ HEARTBEAT ДЛЯ ВСЕХ WebSocket СОЕДИНЕНИЙ
 wsManager.startHeartbeat('VUE_connections', 180000, 370000); // Для Dashboard соединений
@@ -376,10 +420,11 @@ if (NODERED_ENABLED) {
   logger.logDevMessage(`Client connected to NodeRED on port ${wsRedPORT}`);
 
   ws.on('message', async (message) => {
-        logger.logDevMessage(`[Serverapp] - WSSNodeRED RAW: ${message.toString()}`);
+        // Строки для отладочного лога собираются только при LOG_LEVEL=dev: на каждое сообщение
+        if (logger.logDev()) logger.logDevMessage(`[Serverapp] - WSSNodeRED RAW: ${message.toString()}`);
         try {
           const checkInputMessage = checkMessage(message);
-          logger.logDevMessage(`[Serverapp] - WSSNodeRED - checkInputMessage - ${JSON.stringify(checkInputMessage, null, 2)}`);
+          if (logger.logDev()) logger.logDevMessage(`[Serverapp] - WSSNodeRED - checkInputMessage - ${JSON.stringify(checkInputMessage)}`);
           if(checkInputMessage.status === 'ok') {
 
             const dID = checkInputMessage.data.name;
@@ -400,7 +445,7 @@ if (NODERED_ENABLED) {
             switch (checkInputMessage?.data?.type) {
               case 'init':     
                     if (checkInputMessage.data.request === 'init_ws') {
-                      logger.logDevMessage(`[Serverapp] - WSSNodeRED - Пришло сообщение init_ws: ${JSON.stringify(checkInputMessage.data, null, 2)}`);
+                      if (logger.logDev()) logger.logDevMessage(`[Serverapp] - WSSNodeRED - Пришло сообщение init_ws: ${JSON.stringify(checkInputMessage.data)}`);
                       wsManager.updateConnection('nRED_connections', connectionId, Date.now(), checkInputMessage.data.name);
                       // Сценарии сервера — в Node-RED (без файла на сервере он работает по своему)
                       scenarioService.get().sendToNodeRED(dID)
@@ -431,7 +476,7 @@ if (NODERED_ENABLED) {
 
           }
         } catch (error) {
-          console.error('[Serverapp] - Error  -- checkInputMessage -', error);
+          logger.logErrorMessage(`[Serverapp] - WSSNodeRED - сообщение: ${error.message}`);
         }
   });
 
@@ -453,8 +498,9 @@ WSSDash.on('connection', (ws) => {
 
   logger.logDevMessage(`[Serverapp] - WSSDash.on - VUE соединение зарегистрировано: ${connectionId}`);
 
-  const allClients = wsManager.getAllActiveConnections('VUE_connections');
-  logger.logDevMessage(`[Serverapp] - WSSDash.on - Все соединения:`, allClients);
+  if (logger.logDev()) {
+    logger.logDevMessage(`[Serverapp] - WSSDash.on - Все соединения:`, wsManager.getAllActiveConnections('VUE_connections'));
+  }
 
   // Приветствие получает только новое соединение и ровно один раз.
   // Рассылка по dID (всем соединениям пользователя) — это broadcast(), а не этот ответ.
@@ -464,7 +510,7 @@ WSSDash.on('connection', (ws) => {
 
   
   ws.on('message', (message) => {
-  logger.logDevMessage(`[Serverapp] - WSSDash.on - Пришло сообщение: ${logger.redactSecrets(message)}`);
+  if (logger.logDev()) logger.logDevMessage(`[Serverapp] - WSSDash.on - Пришло сообщение: ${logger.redactSecrets(message)}`);
   try {
     const dashData = checkMessage(message);
     if (dashData.status !== 'ok') return;
@@ -600,7 +646,7 @@ function stringToJSON(message) {
 
 function checkMessage(message) {
   const data = stringToJSON(message);
-  logger.logDevMessage(`[Serverapp] - checkMessage получило сообщение: ${logger.redactSecrets(message)}`);
+  if (logger.logDev()) logger.logDevMessage(`[Serverapp] - checkMessage получило сообщение: ${logger.redactSecrets(message)}`);
 
   // 1. Грубая проверка типа
   const { error } = validType(data);
