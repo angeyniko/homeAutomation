@@ -17,11 +17,16 @@ const crypto = require('crypto');
 const FN_DIR = path.join(__dirname, 'functions');
 const OUT = path.join(__dirname, 'flows.json');
 
+// Версия выпуска (appVersion; одна для клиента, сервера и Node-RED — scripts/version.js).
+// В коде функций «@@APP_VERSION@@» заменяется ею: Node-RED сообщает версию серверу в init_ws.
+const APP_VERSION = require('./package.json').appVersion;
+
 const id = (name) => crypto.createHash('sha1').update(`smarthome-nr:${name}`).digest('hex').slice(0, 16);
 
 function loadFunction(file) {
   return fs.readFileSync(path.join(FN_DIR, `${file}.js`), 'utf8')
     .replace(/^\/\/ @include (_[a-z]+)$/gm, (_, inc) => fs.readFileSync(path.join(FN_DIR, `${inc}.js`), 'utf8').trim())
+    .replace(/@@APP_VERSION@@/g, APP_VERSION)
     .trim() + '\n';
 }
 
@@ -78,7 +83,7 @@ function build() {
 
   // ── Вкладка 1. Инициализация ──────────────────────────────────────────
   const t1 = tab('init', '1. Инициализация',
-    'Чтение конфигурации устройств (devices.json) в global "nr". Подробно — README.md.');
+    `Чтение конфигурации устройств (devices.json) в global "nr". Подробно — README.md. Версия потоков ${APP_VERSION}.`);
   comment(t1, 'Инициализация устройств',
     'Файл: env NR_DEVICES_FILE, по умолчанию /home/webApp/nodered/devices.json.\n' +
     'Читается при старте и по кнопке. Результат — global "nr", сводка уходит в «Устройства» и «Коммуникации».\n' +

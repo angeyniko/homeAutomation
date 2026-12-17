@@ -27,6 +27,7 @@ const { createCommandGateway } = require('./services/commandGateway.js');
 const { addMessageToQueue, processAllQueues, messageQueue } = require('./services/messageStore.js');
 const { createHealthMonitor, isLoopback } = require('./services/healthMonitor.js');
 const { forwardedClientIp } = require('./services/clientAddress.js');
+const { checkNodeRedVersion } = require('./services/versionCheck.js');
 const { handleAuth, handleGet, handlePost } = require('./services/messageHandlers.js');
 
 // conf.env загружается в services/authConfig.js (подключён выше)
@@ -449,6 +450,8 @@ if (NODERED_ENABLED) {
                     if (checkInputMessage.data.request === 'init_ws') {
                       if (logger.logDev()) logger.logDevMessage(`[Serverapp] - WSSNodeRED - Пришло сообщение init_ws: ${JSON.stringify(checkInputMessage.data)}`);
                       wsManager.updateConnection('nRED_connections', connectionId, Date.now(), checkInputMessage.data.name);
+                      // Версии клиента, сервера и Node-RED совпадают (rules.md, «Версии»)
+                      checkNodeRedVersion(dID, checkInputMessage.data.payload, logger);
                       // Сценарии сервера — в Node-RED (без файла на сервере он работает по своему)
                       scenarioService.get().sendToNodeRED(dID)
                         .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - сценарии → ${dID}: ${e.message}`));

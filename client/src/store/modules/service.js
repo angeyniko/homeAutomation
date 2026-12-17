@@ -1,6 +1,7 @@
 // store/modules/service.js
 // Демонстрационный период и техническое обслуживание. Данные приходят в loginSuccess:
-//   service: { now, demo: { endsAt } | null, maintenance: { dueAt, url } | null } — время в мс.
+//   service: { now, demo: { endsAt } | null, maintenance: { dueAt, url } | null, serverVersion } — время в мс.
+// serverVersion — версия сервера: «Настройки» сравнивают её с версией приложения (должны совпадать).
 // Демо закончилось  → информационный попап при каждом нажатии (действие не блокируется).
 // Наступила дата ТО → попап со ссылкой раз в месяц; отметка — в localStorage, когда пользователь его закрыл.
 // Время считаем по часам сервера (clockOffset): часы устройства могут быть неверны.
@@ -52,6 +53,7 @@ export default {
     maintenance: null,
     clockOffset: 0,
     ack: null, // { key, dueAt, shownAt } — на случай недоступного localStorage
+    serverVersion: null,
   }),
 
   mutations: {
@@ -62,12 +64,14 @@ export default {
       state.clockOffset = Number.isFinite(now) && now > 0 ? now - Date.now() : 0;
       state.demo = Number.isFinite(endsAt) ? { endsAt } : null;
       state.maintenance = Number.isFinite(dueAt) ? { dueAt, url: safeUrl(info.maintenance.url) } : null;
+      state.serverVersion = typeof info?.serverVersion === 'string' ? info.serverVersion.slice(0, 32) : null;
     },
     SET_ACK(state, ack) { state.ack = ack; },
     RESET(state) {
       state.demo = null;
       state.maintenance = null;
       state.clockOffset = 0;
+      state.serverVersion = null;
     },
   },
 
@@ -120,5 +124,6 @@ export default {
 
   getters: {
     maintenance: (state) => state.maintenance,
+    serverVersion: (state) => state.serverVersion,
   },
 };

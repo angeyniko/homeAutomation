@@ -8,9 +8,10 @@ import { mount } from '@vue/test-utils';
 import { createStore } from 'vuex';
 import AppSettings from '@/components/AppSettings.vue';
 
-function mountSettings() {
+function mountSettings(serverVersion = null) {
   const store = createStore({
     modules: {
+      service: { namespaced: true, getters: { serverVersion: () => serverVersion } },
       appearance: { namespaced: true, getters: { bgTheme: () => 'default', customColor: () => '#000000' }, actions: { setTheme: jest.fn(), setColor: jest.fn() } },
       config: { namespaced: true, getters: { deviceMode: () => 'auto', isMobile: () => false }, actions: { setDeviceMode: jest.fn() } },
     },
@@ -25,5 +26,14 @@ describe('AppSettings: версия', () => {
     expect(titles.slice(0, 2)).toEqual(['Версия', 'Тема оформления']);
     expect(w.find('[data-test="version"]').text()).toContain('0.0.3.3');
     expect(w.find('[data-test="version"]').text()).toContain('сборка abc1234');
+  });
+
+  test('версия сервера: совпадает — без предупреждения, другая — предупреждение', () => {
+    const same = mountSettings('0.0.3.3');
+    expect(same.find('[data-test="server-version"]').text()).toContain('сервер 0.0.3.3');
+    expect(same.find('[data-test="version-mismatch"]').exists()).toBe(false);
+    const other = mountSettings('0.0.4.0');
+    expect(other.find('[data-test="version-mismatch"]').exists()).toBe(true);
+    expect(mountSettings(null).find('[data-test="server-version"]').exists()).toBe(false);
   });
 });

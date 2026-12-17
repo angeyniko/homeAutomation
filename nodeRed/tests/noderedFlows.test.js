@@ -595,7 +595,7 @@ describe('Коммуникации: сервер', () => {
     const rt = loaded();
     const status = (fill) => rt.run('Подключение к серверу', { status: { fill, text: 'x' } }).result;
     const up = status('green');
-    expect(up[0][0].payload).toEqual({ type: 'init', request: 'init_ws', payload: { source: 'nodered' } });
+    expect(up[0][0].payload).toEqual({ type: 'init', request: 'init_ws', payload: { source: 'nodered', version: require('../package.json').appVersion } });
     expect(up[0][1].payload).toMatchObject({ type: 'init', request: 'devices', payload: { version: expect.any(String) } });
     expect(up[1]).toEqual({ topic: 'resend' });
     expect(status('green')).toBeNull();

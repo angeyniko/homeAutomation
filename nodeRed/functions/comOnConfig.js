@@ -11,7 +11,7 @@ if (topics.length) mqtt.push({ action: 'subscribe', topic: topics });
 const nr = global.get('nr');
 const toServer = flow.get('wsOnline') === true
   ? [
-    { payload: { type: 'init', request: 'init_ws', payload: { source: 'nodered' } } },
+    { payload: { type: 'init', request: 'init_ws', payload: { source: 'nodered', version: '@@APP_VERSION@@' } } },
     ...(nr && nr.manifest ? [{ payload: { type: 'init', request: 'devices', payload: nr.manifest } }] : []),
   ]
   : null;

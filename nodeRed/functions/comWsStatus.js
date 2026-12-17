@@ -12,7 +12,7 @@ const nr = global.get('nr');
 if (!nr) return null; // init_ws отправит «Новая конфигурация», когда файл загрузится
 return [
   [
-    { payload: { type: 'init', request: 'init_ws', payload: { source: 'nodered' } } },
+    { payload: { type: 'init', request: 'init_ws', payload: { source: 'nodered', version: '@@APP_VERSION@@' } } },
     ...(nr.manifest ? [{ payload: { type: 'init', request: 'devices', payload: nr.manifest } }] : []),
   ],
   { topic: 'resend' },

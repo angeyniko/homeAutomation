@@ -27,6 +27,13 @@
             <span>{{ appVersion }}</span>
             <span v-if="appCommit" class="settings-version-commit">сборка {{ appCommit }}</span>
           </div>
+          <div v-if="serverVersion" class="settings-version-value" data-test="server-version">
+            <span class="settings-version-commit">сервер {{ serverVersion }}</span>
+          </div>
+          <p v-if="versionMismatch" class="notification-hint warning" data-test="version-mismatch">
+            Версии приложения и сервера различаются: обновите страницу (Ctrl+F5) или сообщите администратору —
+            приложение, сервер и Node-RED обновляются вместе.
+          </p>
         </div>
 
         <!-- Блок: Тема оформления -->
@@ -102,6 +109,12 @@ export default {
   },
 
   computed: {
+    serverVersion() {
+      return this.$store.getters['service/serverVersion'];
+    },
+    versionMismatch() {
+      return Boolean(this.serverVersion && process.env.VUE_APP_VERSION && this.serverVersion !== process.env.VUE_APP_VERSION);
+    },
     ...mapGetters('appearance', ['bgTheme', 'customColor']), // <--- Добавили customColor
     ...mapGetters('config', ['deviceMode', 'isMobile']),
 
