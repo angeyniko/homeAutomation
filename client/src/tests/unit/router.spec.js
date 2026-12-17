@@ -27,7 +27,7 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names.sort()).toEqual(
-      ['AccessDenied', 'AppProfile', 'AppSettings', 'DashboardSettings', 'Home', 'Login', 'Messages', 'ScenarioEditor', 'ScenarioNew', 'Scenarios'].sort(),
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'Devices', 'Home', 'Login', 'Messages', 'ScenarioEditor', 'ScenarioNew', 'Scenarios'].sort(),
     );
   });
 
@@ -66,6 +66,9 @@ describe('Router — конфигурация маршрутов', () => {
     { name: 'ScenarioNew',       path: '/scenarios/new',         requiredLevel: 2 },
     { name: 'ScenarioEditor',    path: '/scenarios/sc_1',        requiredLevel: 2 },
     { name: 'Messages',          path: '/messages',              requiredLevel: 1 },
+    { name: 'Devices',           path: '/devices',               requiredLevel: 3 },
+    { name: 'DeviceNew',         path: '/devices/new',           requiredLevel: 3 },
+    { name: 'DeviceEditor',      path: '/devices/kitchen',       requiredLevel: 3 },
   ])('маршрут $name ($path) требует вход и уровень $requiredLevel', ({ name, path, requiredLevel }) => {
     const resolved = router.resolve(path);
     expect(resolved.name).toBe(name);
@@ -87,7 +90,7 @@ describe('Главный экран — дочерние маршруты', () =
   const shell = () => routesArray.find(r => r.path === '/');
 
   test('дочерние маршруты: Home, DashboardSettings, сценарии, AppSettings', () => {
-    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'ScenarioNew', 'ScenarioEditor', 'Messages', 'AppSettings']);
+    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'ScenarioNew', 'ScenarioEditor', 'Devices', 'DeviceNew', 'DeviceEditor', 'Messages', 'AppSettings']);
   });
 
   test('DashboardSettings передаёт тип настроек из адреса в prop setting_Type', () => {
@@ -240,6 +243,7 @@ describe('маршруты сценариев', () => {
     expect(child('ScenarioNew').props({ query: { template: 'thermostat' } })).toEqual({ template: 'thermostat' });
     expect(child('ScenarioNew').props({ query: {} })).toEqual({ template: 'empty' });
     expect(child('ScenarioEditor').props({ params: { id: 'sc_1' } })).toEqual({ scenarioId: 'sc_1' });
+    expect(child('DeviceEditor').props({ params: { id: 'kitchen' } })).toEqual({ deviceId: 'kitchen' });
     expect(child('Scenarios').meta.title).toBe('Сценарии');
   });
 });

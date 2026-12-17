@@ -61,6 +61,26 @@ const routes = [
         props: (route) => ({ scenarioId: String(route.params.id) }),
       },
       {
+        // Устройства объекта: devices.json Node-RED (правки уходят в Node-RED через сервер)
+        path: 'devices',
+        name: 'Devices',
+        component: () => import('@/components/DeviceList.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Устройства' },
+      },
+      {
+        path: 'devices/new',
+        name: 'DeviceNew',
+        component: () => import('@/components/DeviceEditor.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Устройства' },
+      },
+      {
+        path: 'devices/:id',
+        name: 'DeviceEditor',
+        component: () => import('@/components/DeviceEditor.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Устройства' },
+        props: (route) => ({ deviceId: String(route.params.id) }),
+      },
+      {
         // Журнал оповещений Node-RED и служб сервера
         path: 'messages',
         name: 'Messages',

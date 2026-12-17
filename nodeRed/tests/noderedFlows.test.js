@@ -157,7 +157,8 @@ describe('Инициализация', () => {
     expect(m.devices.map((d) => d.id)).toEqual(['th_living', 'relay_lamp', 'trv_boiler', 'tasmota_pump']);
     expect(m.devices[2].points).toContainEqual({ request: 'setpoints', room: 'room02', item_name: 'sTemp02', type: 'num', writable: true, min: 5, max: 30 });
     expect(m.devices[0].points[0]).toMatchObject({ item_name: 'dTemp01', writable: false });
-    expect(JSON.stringify(m)).not.toMatch(/\/set"/); // топики записи серверу не нужны
+    expect(JSON.stringify(m.devices)).not.toMatch(/\/set"/); // в списке точек топиков записи нет
+    expect(m.config).toEqual(EXAMPLE);                            // исходный текст — для редактора
     expect(m.version).toMatch(/^[0-9a-f]{8}$/);
     expect(loaded().global.get('nr').manifest.version).toBe(m.version);
     const changed = JSON.parse(JSON.stringify(EXAMPLE));
@@ -213,6 +214,87 @@ describe('Инициализация', () => {
     expect(node('Чтение рабочей копии').wires).toEqual([[parse.id]]);
     expect(node('Файл не прочитан').scope).toEqual([node('Чтение devices.json').id, node('Чтение рабочей копии').id]);
     expect(node('Нет файла устройств').wires).toEqual([[node('Чтение рабочей копии').id]]);
+  });
+});
+
+describe('Правка устройств из приложения', () => {
+  const NEW = { id: 'th_bath', title: 'Ванная', topic: 'zigbee2mqtt/th_bath', room: 'room01',
+    points: [{ path: 'temperature', item_name: 'dTemp09', decimals: 1 }] };
+  function edit(rt, payload) {
+    const nr = rt.global.get('nr');
+    return rt.run('Правка устройств', { payload: { type: 'post', request: 'devicesEdit', payload: { reqId: 'r1', baseVersion: nr.manifest.version, ...payload } } });
+  }
+  const written = (res) => JSON.parse(res.result[1].payload);
+  const answer = (res) => res.result[2].payload;
+
+  test('добавление: резервная копия прежнего текста, запись файла, ответ серверу', () => {
+    const rt = loaded();
+    rt.global.get('nr').raw = 'прежний текст';
+    const res = edit(rt, { action: 'add', device: NEW });
+    expect(res.result[0]).toEqual({ filename: '/home/webApp/nodered/devices.backup-1.json', payload: 'прежний текст' });
+    expect(res.result[1].filename).toBe('/home/webApp/nodered/devices.json');
+    expect(written(res).devices.map((d) => d.id)).toContain('th_bath');
+    expect(written(res).dID).toBe('igumen');
+    expect(answer(res)).toEqual({ type: 'init', request: 'devicesEditResult',
+      payload: expect.objectContaining({ reqId: 'r1', ok: true, action: 'add', backup: 1 }) });
+  });
+
+  test('изменение с переименованием, удаление, комнаты', () => {
+    const changed = written(edit(loaded(), { action: 'edit', id: 'th_living', device: { ...EXAMPLE.devices[0], id: 'th_hall', title: 'Холл' } }));
+    expect(changed.devices[0]).toMatchObject({ id: 'th_hall', title: 'Холл' });
+    expect(written(edit(loaded(), { action: 'delete', id: 'tasmota_pump' })).devices.map((d) => d.id)).not.toContain('tasmota_pump');
+    const rooms = { ...EXAMPLE.rooms, room03: { title: 'Гараж', group: 'Двор' } };
+    expect(written(edit(loaded(), { action: 'rooms', rooms })).rooms.room03).toEqual({ title: 'Гараж', group: 'Двор' });
+  });
+
+  test('отказы: другая версия, ошибки правки, повтор id, нет устройства — файл не пишется', () => {
+    const rt = loaded();
+    const stale = rt.run('Правка устройств', { payload: { payload: { reqId: 'r', action: 'delete', id: 'th_living', baseVersion: 'old' } } });
+    expect(stale.result.slice(0, 2)).toEqual([null, null]);
+    expect(answer(stale).payload).toMatchObject({ ok: false, code: 'CONFLICT' });
+
+    const bad = edit(loaded(), { action: 'add', device: { id: 'x', topic: 'x/y', room: 'room9', points: [{ item_name: 'dT1', deadbnad: 1 }] } });
+    expect(bad.result[1]).toBeNull();
+    expect(answer(bad).payload).toMatchObject({ ok: false, code: 'INVALID' });
+    expect(answer(bad).payload.warnings).toEqual([
+      'устройство x, точка dT1: неизвестное поле deadbnad — не используется (опечатка?)',
+      'устройство x, точка dT1: комнаты room9 нет в rooms — на сервере она появится как «Комната-room9»',
+    ]);
+    expect(answer(edit(loaded(), { action: 'add', device: { ...NEW, id: 'th_living' } })).payload.code).toBe('EXISTS');
+    expect(answer(edit(loaded(), { action: 'edit', id: 'nope', device: NEW })).payload.code).toBe('NOT_FOUND');
+    expect(answer(edit(loaded(), { action: 'edit', id: 'th_living', device: { ...NEW, id: 'relay_lamp' } })).payload.code).toBe('EXISTS');
+    expect(answer(edit(loaded(), { action: 'rooms', rooms: { room01: { title: 'Только одна' } } })).payload.code).toBe('INVALID'); // точки в room02
+    expect(answer(edit(loaded(), { action: 'drop' })).payload.code).toBe('BAD_REQUEST');
+  });
+
+  test('пока правка записывается и перечитывается — следующая отклоняется; резервные копии по кругу', () => {
+    const rt = loaded();
+    expect(answer(edit(rt, { action: 'add', device: NEW })).payload.ok).toBe(true);
+    expect(answer(edit(rt, { action: 'delete', id: 'th_living' })).payload.code).toBe('BUSY');
+    const tab = rt.flowOf('1. Инициализация');
+    const slots = [];
+    for (let i = 0; i < 6; i++) {
+      tab.set('editPendingAt', 0);
+      slots.push(edit(rt, { action: 'add', device: { ...NEW, id: `d${i}` } }).result[0].filename.match(/backup-(\d)/)[1]);
+    }
+    expect(slots).toEqual(['2', '3', '4', '5', '1', '2']);
+  });
+
+  test('сервер → «Правка устройств»: пятый выход разбора сообщений', () => {
+    const rt = loaded();
+    const m = { type: 'post', request: 'devicesEdit', name: 'igumen', payload: { action: 'delete' } };
+    const r = rt.run('Разбор сообщений сервера', { payload: JSON.stringify(m) }).result;
+    expect(r.slice(0, 4)).toEqual([null, null, null, null]);
+    expect(r[4].payload).toEqual(m);
+    expect(rt.run('Разбор сообщений сервера', { payload: JSON.stringify({ ...m, name: 'other' }) }).result).toBeNull();
+  });
+
+  test('проводка: запись devices.json → перечитывание файла; ответ — на сервер', () => {
+    const tab1 = flows.find((t) => t.label === '1. Инициализация').id;
+    const node = (name) => flows.find((n) => n.name === name && n.z === tab1);
+    expect(node('Запись devices.json').wires).toEqual([[node('Путь к файлу').id]]);
+    const out = node('→ В сервер');
+    expect(out.links.map((l) => byId.get(l).name)).toEqual(['В сервер']);
   });
 });
 

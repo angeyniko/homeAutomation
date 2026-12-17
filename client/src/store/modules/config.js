@@ -397,6 +397,12 @@ export default {
         return;
       }
 
+      // Ошибку правки устройства показывает редактор (ждёт ответа, выводит замечания Node-RED)
+      if (request === 'devicesEditError') {
+        await dispatch('devices/handleError', response.payload || {}, { root: true });
+        return;
+      }
+
       dispatch('popup/show', { message, type: 'error', duration: 3000 }, { root: true });
 
       // Ошибка самого get-запроса: перезапрос снова вернул бы ошибку (бесконечный цикл)

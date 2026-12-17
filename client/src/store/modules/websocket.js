@@ -345,7 +345,8 @@ export default {
           const handled = await dispatch('video/handleResponse', response, { root: true })
             || await dispatch('notifications/handleResponse', response, { root: true })
             || await dispatch('scenarios/handleResponse', response, { root: true })
-            || await dispatch('messages/handleResponse', response, { root: true });
+            || await dispatch('messages/handleResponse', response, { root: true })
+            || await dispatch('devices/handleResponse', response, { root: true });
           if (!handled) await dispatch('config/handleConfigResponse', response, { root: true });
         }
         // Оповещения Node-RED и служб сервера (notify) → журнал «Сообщения» и карточка

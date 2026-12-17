@@ -318,6 +318,8 @@ export default {
           { label: 'Профиль',   action: 'profile'  },
           // Сценарии — настройка (уровень 2), как и маршрут /scenarios
           ...(this.level >= 2 ? [{ label: 'Сценарии', action: 'scenarios' }] : []),
+          // Устройства (devices.json Node-RED) — администратор, как и маршрут /devices
+          ...(this.level >= 3 ? [{ label: 'Устройства', action: 'devices' }] : []),
           { label: 'Настройки', action: 'settings' }, // Новый пункт
           { label: 'Выйти',     action: 'logout'   },
         ],

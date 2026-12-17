@@ -143,6 +143,9 @@ export default {
         case 'messages':
           this.$router.push('/messages');
           break;
+        case 'devices':
+          this.$router.push('/devices');
+          break;
         case 'settings':
           // Переход на новую страницу настроек (изменение темы и режима устройства)
           this.$router.push('/preferences'); 

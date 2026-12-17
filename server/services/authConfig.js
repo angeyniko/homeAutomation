@@ -94,6 +94,7 @@ const REQUIRED_LEVEL = {
     userConfigEdit: 3,
     deleteUser: 3,
     resetUserPassword: 3,
+    devicesEdit: 3,
   },
 };
 
@@ -140,5 +141,7 @@ module.exports = {
     // Конфигурацию уведомлений и сценариев рассылают службы после записи (всем, включая автора;
     // сценарии — ещё и Node-RED)
     'notification', 'scenarios',
+    // Правку устройств сервер сам передаёт Node-RED и ждёт ответа; описание рассылает deviceCatalog
+    'devicesEdit',
   ]),
 };

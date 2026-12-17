@@ -285,6 +285,7 @@ export default {
       commit('notifications/RESET', null, { root: true });
       commit('scenarios/RESET', null, { root: true });
       commit('messages/RESET', null, { root: true });
+      commit('devices/RESET', null, { root: true });
       commit('service/RESET', null, { root: true });
       dispatch('dropdown/hide', null, { root: true });
     },

@@ -2218,3 +2218,33 @@ form button:active {
   text-align: center;
   pointer-events: none;
 }
+
+/* ===== УСТРОЙСТВА (редактор devices.json) ===== */
+.device-alert { border-left: 4px solid var(--yellow); display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.8rem; }
+.device-warnings { margin-bottom: 0.8rem; }
+.device-warnings summary, .device-page details summary { cursor: pointer; font-weight: 600; }
+.device-warnings ul, .device-page details ul { margin: 0.5rem 0 0; padding-left: 1.2rem; font-size: 0.85rem; }
+.device-topic { overflow-wrap: anywhere; }
+.device-points { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.device-point { font-size: 0.8rem; padding: 0.1rem 0.5rem; border-radius: 0.6rem; background: var(--glass-strong); }
+.device-rooms { display: flex; flex-direction: column; gap: 0.5rem; margin: 1rem 0; }
+.device-room-row { display: flex; align-items: center; gap: 0.4rem; }
+.device-room-row .device-input { flex: 1; min-width: 0; }
+.device-room-key { font-family: monospace; font-size: 0.85rem; opacity: 0.7; min-width: 4.5rem; }
+.device-room-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.device-field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
+.device-field > span { opacity: 0.75; }
+.device-input {
+  font: inherit; font-size: 1rem; color: inherit; box-sizing: border-box; width: 100%;
+  padding: 0.45rem 0.6rem; border-radius: 0.6rem; border: 1px solid var(--glass-strong); background: var(--glass);
+}
+select.device-input option { color: #000; }
+.device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.5rem; }
+.device-subtitle { margin: 0.3rem 0 0; font-size: 0.95rem; opacity: 0.85; }
+.device-point-card { border-left: 3px solid var(--violet); margin-top: 0.8rem; }
+.device-json {
+  width: 100%; box-sizing: border-box; font-family: monospace; font-size: 0.85rem; color: inherit;
+  background: var(--glass); border: 1px solid var(--glass-strong); border-radius: 0.6rem; padding: 0.6rem;
+}
+.device-errors { margin: 0.8rem 0 0; padding-left: 1.2rem; color: var(--red); font-size: 0.9rem; }
+.device-errors li:first-child { font-weight: 600; }

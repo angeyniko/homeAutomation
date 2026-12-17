@@ -116,6 +116,22 @@ function build() {
   catchAll(t1, 140, 300, [[ref(t1, 'Ошибки')]], true); // «файла нет» ловит свой catch
   debug(t1, 'Ошибки', 330, 300, { full: true });
 
+  // Редактор устройств в приложении: правка → резервная копия, запись devices.json, перечитывание
+  const editIn1 = linkIn(t1, 'Правка из приложения', 135, 380, [[ref(t1, 'Правка устройств')]]);
+  fn(t1, 'Правка устройств', 'cfgEdit', 3, 360, 380, [
+    [ref(t1, 'Резервная копия')], [ref(t1, 'Запись devices.json')], [ref(t1, '→ В сервер')],
+  ]);
+  add({
+    ...base(t1, 'Резервная копия', 'file', 600, 340), filename: '', appendNewline: false, createDir: false,
+    overwriteFile: 'true', encoding: 'utf8', wires: [[]],
+  });
+  add({
+    // После записи — перечитать файл: новая конфигурация и описание устройств для сервера
+    ...base(t1, 'Запись devices.json', 'file', 600, 380), filename: '', appendNewline: false, createDir: false,
+    overwriteFile: 'true', encoding: 'utf8', wires: [[ref(t1, 'Путь к файлу')]],
+  });
+  const toServer1 = linkOut(t1, '→ В сервер', 595, 420);
+
   // ── Вкладка 2. Устройства ─────────────────────────────────────────────
   const t2 = tab('devices', '2. Устройства',
     'Данные устройств → стандартный формат сервера; команды сервера → устройства; опрос и контроль связи.');
@@ -154,10 +170,11 @@ function build() {
     'Все сообщения на сервер проходят «Проверка → сервер».\n' +
     'Своя логика: оповещение — в link in «Оповещение» ({ message, severity }).', 170, 40);
   const wsIn = add({ ...base(t3, 'WS сервер (вход)', 'websocket in', 140, 100), server: '', client: WS, wires: [[ref(t3, 'Разбор сообщений сервера')]] });
-  fn(t3, 'Разбор сообщений сервера', 'comWsIn', 4, 390, 100, [
+  fn(t3, 'Разбор сообщений сервера', 'comWsIn', 5, 390, 100, [
     [ref(t3, 'Команды сервера')], [ref(t3, 'Текст из Telegram (резерв)')], [ref(t3, 'Прочее с сервера')],
-    [ref(t3, 'Сценарии с сервера')],
+    [ref(t3, 'Сценарии с сервера')], [ref(t3, 'Правка устройств')],
   ]);
+  const editOut3 = linkOut(t3, 'Правка устройств', 640, 20);
   const scnOut3 = linkOut(t3, 'Сценарии с сервера', 645, 180);
   const cmdOut = linkOut(t3, 'Команды сервера', 635, 60);
   debug(t3, 'Текст из Telegram (резерв)', 680, 100, { active: false });
@@ -243,6 +260,8 @@ function build() {
   connect(toServer2, toServerIn);
   connect(toMqtt2, toMqttIn);
   connect(toNotify2, notifyIn);
+  connect(editOut3, editIn1);
+  connect(toServer1, toServerIn);
 
   return nodes;
 }

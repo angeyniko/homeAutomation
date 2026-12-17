@@ -584,6 +584,18 @@ const handlePost = async (clientId, data) => {
 
     // ── Statistics ──────────────────────────────────────────────────────
     // ── Сценарии: create / edit / delete / enable / settings (docs/scenarios.md) ──
+    case 'devicesEdit': {
+      try {
+        const result = await deviceCatalog.get().edit(dID, pay, actor);
+        // Новое описание придёт отдельно (response/devices), когда Node-RED перечитает файл
+        sendResponse('devicesEditSuccess', result);
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - devicesEdit(${pay.action}): ${e.code || ''} ${e.message}`);
+        sendError('devicesEditError', e.message, { code: e.code || 'DEVICES_EDIT_ERROR', action: pay.action, warnings: e.warnings || [] });
+      }
+      break;
+    }
+
     case 'scenarios': {
       try {
         const action = pay.action;

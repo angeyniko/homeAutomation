@@ -14,9 +14,13 @@
 //   • изменилась структура config-файла → рассылает его открытым приложениям этого dID:
 //     новая комната видна без перезагрузки страницы;
 //   • по запросу приложения (get/devices) отдаёт описание и точки config-файла, которых
-//     в описании нет (удалённые из devices.json или пришедшие из другого источника, например Modbus).
+//     в описании нет (удалённые из devices.json или пришедшие из другого источника, например Modbus);
+//     новое описание само рассылается приложениям этого dID с уровнем EDIT_LEVEL (response/devices);
+//   • редактор устройств (post/devicesEdit): правка уходит в Node-RED этого dID, он проверяет её
+//     тем же разбором, пишет devices.json и отвечает init/devicesEditResult { reqId, ok, ... }.
 'use strict';
 
+const crypto = require('crypto');
 const Joi = require('joi');
 const cfg = require('./authConfig');
 const configStore = require('./configStore');
@@ -30,6 +34,8 @@ const manifestSchema = Joi.object({
   loadedAt: Joi.string().max(64).allow('', null),
   source: Joi.string().valid('file', 'lastGood').default('file'),
   warnings: Joi.array().items(Joi.string().max(500)).max(200).default([]),
+  // Исходный текст devices.json (для редактора); проверяет и хранит его Node-RED
+  config: Joi.object().unknown(true).allow(null).default(null),
   rooms: Joi.object().pattern(NAME, Joi.object({
     title: Joi.string().max(100).allow('').default(''),
     group: Joi.string().max(100).allow('').default(''),
@@ -54,6 +60,9 @@ const manifestSchema = Joi.object({
 }).prefs({ stripUnknown: true });
 
 const MAX_POINTS = 5000;
+const EDIT_LEVEL = 3;              // редактор устройств — администратор
+const EDIT_TIMEOUT_MS = 10000;     // ответ Node-RED на правку
+const EDIT_ACTIONS = ['add', 'edit', 'delete', 'rooms'];
 const ROOM_KEY_RE = /^room/;
 
 function validateManifest(manifest) {
@@ -89,7 +98,30 @@ function applyRooms(config, manifest) {
   return changed;
 }
 
-function createDeviceCatalog({ store = configStore, wsManager = null, log = logger } = {}) {
+function editError(code, message, extra = {}) {
+  const e = new Error(message);
+  e.code = code;
+  Object.assign(e, extra);
+  return e;
+}
+
+function createDeviceCatalog({
+  store = configStore, wsManager = null, log = logger,
+  getLevel = () => 0, uuid = () => crypto.randomUUID(), editTimeoutMs = EDIT_TIMEOUT_MS,
+} = {}) {
+  const pendingEdits = new Map(); // reqId → { dID, resolve, reject, timer }
+
+  // Новое описание — администраторам этого dID (экран «Устройства» обновится сам)
+  function pushManifest(dID, payload) {
+    if (!wsManager) return 0;
+    let sent = 0;
+    for (const { clientId } of wsManager.getUserConnections('VUE_connections', dID)) {
+      if (getLevel(clientId) < EDIT_LEVEL) continue;
+      if (wsManager.sendToConnection('VUE_connections', clientId, 'response', 'devices', dID, payload)) sent++;
+    }
+    return sent;
+  }
+
   // Новая конфигурация объекта — всем открытым приложениям этого dID (вошедшим: dID есть только у них)
   function pushConfig(dID, config) {
     if (!wsManager) return 0;
@@ -121,6 +153,14 @@ function createDeviceCatalog({ store = configStore, wsManager = null, log = logg
     if (roomsChanged) {
       await store.writeFileSafely(filePath, JSON.stringify(config, null, 2));
       pushed = pushConfig(dID, config);
+    }
+
+    if (isNew) {
+      try {
+        pushManifest(dID, await getForApp(dID));
+      } catch (e) {
+        log.logErrorMessage(`[deviceCatalog] - ${dID}: рассылка описания: ${e.message}`);
+      }
     }
 
     const points = pointsOf(value).length;
@@ -156,7 +196,51 @@ function createDeviceCatalog({ store = configStore, wsManager = null, log = logg
     return { manifest, notInManifest };
   }
 
-  return { accept, getForApp };
+  // Правка из приложения → Node-RED объекта; ответ — промис с результатом Node-RED
+  function edit(dID, request, actor) {
+    const { action, baseVersion } = request || {};
+    if (!EDIT_ACTIONS.includes(action)) return Promise.reject(editError('BAD_REQUEST', `неизвестное действие ${action}`));
+    if (typeof baseVersion !== 'string' || !baseVersion) return Promise.reject(editError('BAD_REQUEST', 'нет baseVersion'));
+    const conns = wsManager ? wsManager.getUserConnections('nRED_connections', dID) : [];
+    const conn = conns.find((c) => c.connection?.ws && c.connection.ws.readyState === 1);
+    if (!conn) return Promise.reject(editError('NODERED_OFFLINE', 'Node-RED объекта не подключён — правка невозможна'));
+
+    const reqId = uuid();
+    const payload = { reqId, action, baseVersion };
+    for (const k of ['id', 'device', 'rooms']) if (request[k] !== undefined) payload[k] = request[k];
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingEdits.delete(reqId);
+        reject(editError('TIMEOUT', 'Node-RED не ответил на правку'));
+      }, editTimeoutMs);
+      pendingEdits.set(reqId, { dID, resolve, reject, timer });
+      try {
+        conn.connection.ws.send(JSON.stringify({ type: 'post', request: 'devicesEdit', name: dID, payload }));
+        log.logInfoMessage(`[deviceCatalog] - ${dID}: правка ${action}${request.id ? ` ${request.id}` : ''} от ${actor?.username || '?'} → Node-RED`);
+      } catch (e) {
+        clearTimeout(timer);
+        pendingEdits.delete(reqId);
+        reject(editError('NODERED_OFFLINE', `Node-RED: ${e.message}`));
+      }
+    });
+  }
+
+  // Ответ Node-RED: init/devicesEditResult — только от Node-RED того же dID
+  function onEditResult(dID, result) {
+    const p = pendingEdits.get(result?.reqId);
+    if (!p || p.dID !== dID) return false;
+    clearTimeout(p.timer);
+    pendingEdits.delete(result.reqId);
+    if (result.ok) {
+      log.logInfoMessage(`[deviceCatalog] - ${dID}: правка выполнена (${result.what || result.action}), резервная копия ${result.backup}`);
+      p.resolve({ action: result.action, what: result.what, backup: result.backup, warnings: result.warnings || [] });
+    } else {
+      p.reject(editError(result.code || 'NODERED_ERROR', result.error || 'Node-RED отклонил правку', { warnings: result.warnings || [] }));
+    }
+    return true;
+  }
+
+  return { accept, getForApp, edit, onEditResult, EDIT_LEVEL };
 }
 
 let instance = null;
@@ -166,7 +250,13 @@ module.exports = {
   applyRooms,
   init: (deps) => { instance = createDeviceCatalog(deps); return instance; },
   get: () => {
-    if (!instance) instance = createDeviceCatalog({ wsManager: require('../classes/wsManager') });
+    if (!instance) {
+      const auth = require('./auth');
+      instance = createDeviceCatalog({
+        wsManager: require('../classes/wsManager'),
+        getLevel: (clientId) => auth.getSession(clientId)?.level || 0,
+      });
+    }
     return instance;
   },
 };

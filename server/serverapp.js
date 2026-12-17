@@ -451,6 +451,8 @@ if (NODERED_ENABLED) {
                       // Сценарии сервера — в Node-RED (без файла на сервере он работает по своему)
                       scenarioService.get().sendToNodeRED(dID)
                         .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - сценарии → ${dID}: ${e.message}`));
+                    } else if (checkInputMessage.data.request === 'devicesEditResult' && dID) {
+                      deviceCatalog.get().onEditResult(dID, checkInputMessage.data.payload);
                     } else if (checkInputMessage.data.request === 'devices' && dID) {
                       // Описание устройств объекта (devices.json Node-RED): копия, комнаты, рассылка приложениям
                       deviceCatalog.get().accept(dID, checkInputMessage.data.payload)

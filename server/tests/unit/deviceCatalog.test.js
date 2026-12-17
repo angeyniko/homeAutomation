@@ -123,3 +123,60 @@ describe('getForApp', () => {
     ]);
   });
 });
+
+describe('правка из приложения → Node-RED', () => {
+  function nodeRed(dID = 'igumen') {
+    const sent = [];
+    const ws = { readyState: 1, send: (raw) => sent.push(JSON.parse(raw)) };
+    return { sent, conns: { nRED_connections: [{ clientId: 'nr1', connection: { ws, dID } }] } };
+  }
+  function wsWith(map, vueSent = []) {
+    return {
+      getUserConnections: (type) => map[type] || [],
+      sendToConnection: (...a) => { vueSent.push(a); return true; },
+    };
+  }
+
+  test('правка уходит в Node-RED своего dID, ответ ok → результат; reqId сопоставляется', async () => {
+    const nr = nodeRed();
+    const cat = createDeviceCatalog({ store: fakeStore(), wsManager: wsWith(nr.conns), log, uuid: () => 'req-1' });
+    const p = cat.edit('igumen', { action: 'delete', id: 'th', baseVersion: 'v1', extra: 'x' }, { username: 'admin' });
+    expect(nr.sent).toEqual([{ type: 'post', request: 'devicesEdit', name: 'igumen',
+      payload: { reqId: 'req-1', action: 'delete', baseVersion: 'v1', id: 'th' } }]);
+    expect(cat.onEditResult('dacha', { reqId: 'req-1', ok: true })).toBe(false); // чужой Node-RED
+    expect(cat.onEditResult('igumen', { reqId: 'req-1', ok: true, action: 'delete', what: 'удалено th', backup: 2 })).toBe(true);
+    await expect(p).resolves.toEqual({ action: 'delete', what: 'удалено th', backup: 2, warnings: [] });
+    expect(cat.onEditResult('igumen', { reqId: 'req-1', ok: true })).toBe(false); // повтор ответа
+  });
+
+  test('отказ Node-RED с замечаниями; тайм-аут; Node-RED не подключён; плохой запрос', async () => {
+    jest.useFakeTimers();
+    const nr = nodeRed();
+    let n = 0;
+    const cat = createDeviceCatalog({ store: fakeStore(), wsManager: wsWith(nr.conns), log, uuid: () => `r${++n}`, editTimeoutMs: 1000 });
+    const bad = cat.edit('igumen', { action: 'add', device: {}, baseVersion: 'v1' });
+    cat.onEditResult('igumen', { reqId: 'r1', ok: false, code: 'INVALID', error: 'в правке есть ошибки', warnings: ['w1'] });
+    await expect(bad).rejects.toMatchObject({ code: 'INVALID', warnings: ['w1'] });
+
+    const slow = cat.edit('igumen', { action: 'delete', id: 'x', baseVersion: 'v1' });
+    jest.advanceTimersByTime(1000);
+    await expect(slow).rejects.toMatchObject({ code: 'TIMEOUT' });
+    jest.useRealTimers();
+
+    const offline = createDeviceCatalog({ store: fakeStore(), wsManager: wsWith({}), log });
+    await expect(offline.edit('igumen', { action: 'delete', id: 'x', baseVersion: 'v1' })).rejects.toMatchObject({ code: 'NODERED_OFFLINE' });
+    await expect(cat.edit('igumen', { action: 'drop', baseVersion: 'v1' })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(cat.edit('igumen', { action: 'delete', id: 'x' })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  test('новое описание рассылается только администраторам dID (response/devices)', async () => {
+    const vueSent = [];
+    const ws = wsWith({ VUE_connections: [{ clientId: 'admin' }, { clientId: 'user' }] }, vueSent);
+    const levels = { admin: 3, user: 1 };
+    const cat = createDeviceCatalog({ store: fakeStore(), wsManager: ws, log, getLevel: (c) => levels[c] });
+    await cat.accept('igumen', manifest({ config: { dID: 'igumen', devices: [] } }));
+    const devicesPush = vueSent.filter((a) => a[3] === 'devices');
+    expect(devicesPush.map((a) => a[1])).toEqual(['admin']);
+    expect(devicesPush[0][5].manifest.config).toEqual({ dID: 'igumen', devices: [] });
+  });
+});

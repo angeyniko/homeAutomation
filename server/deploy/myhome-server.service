@@ -8,6 +8,9 @@ Description=MyHome server (WebSocket, Modbus, video, Telegram)
 Documentation=file://@@APP_DIR@@/docs/systemd.md
 Wants=network-online.target
 After=network-online.target
+# Рабочий каталог на отдельном диске (/serve, docs/serve-disk.md): без смонтированного диска не запускаться,
+# иначе данные запишутся во временный overlay и пропадут после перезагрузки
+RequiresMountsFor=@@APP_DIR@@
 # Перезапуск без ограничения числа попыток: дом должен работать, даже если сервер падал много раз
 StartLimitIntervalSec=0
 
