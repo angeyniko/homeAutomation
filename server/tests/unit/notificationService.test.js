@@ -28,6 +28,7 @@ function setup({ items = { [ITEM.id]: ITEM }, value = 20, users = [], frames = {
     readMedia: jest.fn(async (dID, ev, cam) => files.media.get(`${ev}_${cam}`) || null),
     removeMedia: jest.fn(async (dID, ev, cams) => cams.forEach((c) => files.media.delete(`${ev}_${c}`))),
     listDIDs: jest.fn(async () => ['igumen']),
+    purgeOrphanMedia: jest.fn(async () => 0),
     save: jest.fn(async (dID, item) => {
       const id = `${item.room}:${item.section}:${item.item}`;
       files.items = { ...files.items, [id]: { id, intervals: [], periods: [], cameras: [], channel: 'web', ...item } };
@@ -231,18 +232,21 @@ describe('notificationService: правки из клиента', () => {
     await expect(svc.applyChange('igumen', 'drop', {})).rejects.toMatchObject({ code: 'BAD_ACTION' });
   });
 
-  test('checkAll обходит dID из хранилища; start/stop', async () => {
+  test('checkAll обходит dID из хранилища; start/stop; чистка кадров при старте', async () => {
     jest.useFakeTimers();
     try {
       const { svc, store } = setup();
       svc.start();
-      expect(store.listDIDs).toHaveBeenCalledTimes(1);
-      await Promise.resolve();
-      await jest.advanceTimersByTimeAsync(1000);
+      // при старте: обход (checkAll) и чистка осиротевших кадров (sweepMedia) — каждая читает список dID
       expect(store.listDIDs).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(store.list).toHaveBeenCalledWith('igumen'); // обход проверил igumen
+      expect(store.purgeOrphanMedia).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1000); // следующий обход по интервалу проверки
+      expect(store.listDIDs).toHaveBeenCalledTimes(3);
       svc.stop();
       await jest.advanceTimersByTimeAsync(5000);
-      expect(store.listDIDs).toHaveBeenCalledTimes(2);
+      expect(store.listDIDs).toHaveBeenCalledTimes(3);
     } finally {
       jest.useRealTimers();
     }
