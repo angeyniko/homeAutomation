@@ -27,7 +27,7 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names.sort()).toEqual(
-      ['AccessDenied', 'AppProfile', 'AppSettings', 'DashboardSettings', 'Home', 'Login', 'ScenarioEditor', 'ScenarioNew', 'Scenarios'].sort(),
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'DashboardSettings', 'Home', 'Login', 'Messages', 'ScenarioEditor', 'ScenarioNew', 'Scenarios'].sort(),
     );
   });
 
@@ -65,6 +65,7 @@ describe('Router — конфигурация маршрутов', () => {
     { name: 'Scenarios',         path: '/scenarios',             requiredLevel: 2 },
     { name: 'ScenarioNew',       path: '/scenarios/new',         requiredLevel: 2 },
     { name: 'ScenarioEditor',    path: '/scenarios/sc_1',        requiredLevel: 2 },
+    { name: 'Messages',          path: '/messages',              requiredLevel: 1 },
   ])('маршрут $name ($path) требует вход и уровень $requiredLevel', ({ name, path, requiredLevel }) => {
     const resolved = router.resolve(path);
     expect(resolved.name).toBe(name);
@@ -86,7 +87,7 @@ describe('Главный экран — дочерние маршруты', () =
   const shell = () => routesArray.find(r => r.path === '/');
 
   test('дочерние маршруты: Home, DashboardSettings, сценарии, AppSettings', () => {
-    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'ScenarioNew', 'ScenarioEditor', 'AppSettings']);
+    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'ScenarioNew', 'ScenarioEditor', 'Messages', 'AppSettings']);
   });
 
   test('DashboardSettings передаёт тип настроек из адреса в prop setting_Type', () => {

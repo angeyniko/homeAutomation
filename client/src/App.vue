@@ -18,6 +18,9 @@
     <!-- Уведомления по условиям: непрочитанные — по одному, свежие первыми -->
     <NotificationPopup v-if="isAuthenticated" />
 
+    <!-- Оповещения Node-RED (нет связи с устройством, сценарии): карточки в углу, журнал — /messages -->
+    <MessageToasts v-if="isAuthenticated" />
+
     <!-- Dropdown: рендерится поверх через Teleport -->
     <MenuDropdown
       :visibleDropdown="dropdownIsVisible"
@@ -36,13 +39,14 @@ import PopupMenu from '@/components/PopupMenu.vue';
 import MenuDropdown from '@/components/MenuDropdown.vue';
 import SensorIconSprite from '@/components/SensorIconSprite.vue';
 import NotificationPopup from '@/components/NotificationPopup.vue';
+import MessageToasts from '@/components/MessageToasts.vue';
 import { MAINTENANCE_POPUP } from '@/store/modules/service.js';
 
 const MAINTENANCE_CHECK_MS = 60 * 60 * 1000;
 
 export default {
   name: 'App',
-  components: { PopupMenu, MenuDropdown, SensorIconSprite, NotificationPopup },
+  components: { PopupMenu, MenuDropdown, SensorIconSprite, NotificationPopup, MessageToasts },
 
   computed: {
     ...mapGetters({
@@ -103,6 +107,9 @@ export default {
     },
 
     async initSession() {
+      // Журнал оповещений: последние сообщения с сервера (в фоне, не мешает загрузке конфигурации)
+      Promise.resolve(this.$store.dispatch('messages/request'))
+        .catch((e) => logger.warn('[App] initSession – оповещения:', e.message));
       try {
         await this.$store.dispatch('initializeSetpointsManager');
         await this.$store.dispatch('config/initialize');
@@ -132,6 +139,9 @@ export default {
           break;
         case 'scenarios':
           this.$router.push('/scenarios');
+          break;
+        case 'messages':
+          this.$router.push('/messages');
           break;
         case 'settings':
           // Переход на новую страницу настроек (изменение темы и режима устройства)

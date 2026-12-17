@@ -231,6 +231,9 @@ export default {
         // Подписка на кадры камер живёт на сервере в пределах соединения
         Promise.resolve(dispatch('video/resubscribe', null, { root: true }))
           .catch((e) => logger.error('[WebSocket] - onConnected - подписка на камеры:', e.message));
+        // Оповещения, пропущенные за время обрыва (сервер помнит последние) — в журнал, без карточек
+        Promise.resolve(dispatch('messages/request', null, { root: true }))
+          .catch((e) => logger.error('[WebSocket] - onConnected - оповещения:', e.message));
         // Список камер — сразу: от него зависит, показывать ли вкладку «Видеонаблюдение»
         Promise.resolve(dispatch('video/requestCameras', null, { root: true }))
           .catch((e) => logger.error('[WebSocket] - onConnected - список камер:', e.message));
@@ -341,8 +344,14 @@ export default {
           // scenarios / scenariosSuccess — scenarios, остальное — config
           const handled = await dispatch('video/handleResponse', response, { root: true })
             || await dispatch('notifications/handleResponse', response, { root: true })
-            || await dispatch('scenarios/handleResponse', response, { root: true });
+            || await dispatch('scenarios/handleResponse', response, { root: true })
+            || await dispatch('messages/handleResponse', response, { root: true });
           if (!handled) await dispatch('config/handleConfigResponse', response, { root: true });
+        }
+        // Оповещения Node-RED и служб сервера (notify) → журнал «Сообщения» и карточка
+        if (type === 'message') {
+          await dispatch('messages/handleIncoming', response, { root: true });
+          return;
         }
         if (type === 'post') {
           if (!response.payload || typeof response.payload !== 'object') return;

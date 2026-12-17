@@ -61,6 +61,13 @@ const routes = [
         props: (route) => ({ scenarioId: String(route.params.id) }),
       },
       {
+        // Журнал оповещений Node-RED и служб сервера
+        path: 'messages',
+        name: 'Messages',
+        component: () => import('@/components/MessageLog.vue'),
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Сообщения' },
+      },
+      {
         path: 'preferences',
         name: 'AppSettings',
         component: () => import('@/components/AppSettings.vue'),

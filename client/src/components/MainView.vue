@@ -43,10 +43,17 @@
           <h2>{{ headerTitle }}</h2>
         </div>
 
-        <div class="icon" @click="openMenu">
+        <div class="icon menu-icon" @click="openMenu">
           <svg width="24" height="24" viewBox="0 0 24 24">
             <use href="#menuIcon"></use>
           </svg>
+          <!-- Непрочитанные оповещения: число на значке меню -->
+          <span
+            v-if="unreadMessages"
+            class="menu-badge"
+            data-test="unread-badge"
+            :aria-label="`Непрочитанных сообщений: ${unreadMessages}`"
+          >{{ unreadMessages > 99 ? '99+' : unreadMessages }}</span>
         </div>
       </div>
       <p class="header-divider"></p>
@@ -143,6 +150,10 @@ export default {
         limLow: l.limLow ?? 8,
         limStep: l.limStep ?? 0.5,
       };
+    },
+
+    unreadMessages() {
+      return this.$store.getters['messages/unreadCount'];
     },
 
     headerTitle() {
@@ -303,6 +314,7 @@ export default {
       event.stopPropagation();
       this.show({
         items: [
+          { label: this.unreadMessages ? `Сообщения (${this.unreadMessages})` : 'Сообщения', action: 'messages' },
           { label: 'Профиль',   action: 'profile'  },
           // Сценарии — настройка (уровень 2), как и маршрут /scenarios
           ...(this.level >= 2 ? [{ label: 'Сценарии', action: 'scenarios' }] : []),
