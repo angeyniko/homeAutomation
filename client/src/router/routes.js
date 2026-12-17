@@ -68,6 +68,13 @@ const routes = [
         meta: { requiresAuth: true, requiredLevel: 3, title: 'Устройства' },
       },
       {
+        // Поиск новых устройств (zigbee2mqtt и незнакомые топики MQTT) — черновик для редактора
+        path: 'devices/scan',
+        name: 'DeviceScan',
+        component: () => import('@/components/DeviceScan.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Устройства' },
+      },
+      {
         path: 'devices/new',
         name: 'DeviceNew',
         component: () => import('@/components/DeviceEditor.vue'),

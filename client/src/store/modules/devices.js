@@ -8,6 +8,9 @@
 // save() — промис: resolve — response/devicesEditSuccess, reject — error/devicesEditError
 // (Error с code и warnings: CONFLICT, INVALID, NODERED_OFFLINE, TIMEOUT…). Правки идут по одной.
 // Новое описание сервер присылает сам (response/devices), когда Node-RED перечитает файл.
+//
+// Поиск новых устройств: startScan / stopScan → post/devicesScan; ход и итог Node-RED сервер
+// присылает сам (response/devicesScan) — state.scan. draft — черновик устройства из поиска для редактора.
 import logger from './logger';
 
 const SAVE_TIMEOUT_MS = 20000;
@@ -27,6 +30,9 @@ const initialState = () => ({
   manifest: null,
   notInManifest: [],
   loaded: false,
+  scan: null,
+  scanError: null,
+  draft: null,
 });
 
 export default {
@@ -38,6 +44,16 @@ export default {
       state.manifest = payload?.manifest || null;
       state.notInManifest = Array.isArray(payload?.notInManifest) ? payload.notInManifest : [];
       state.loaded = true;
+    },
+    SET_SCAN(state, scan) {
+      state.scan = scan && typeof scan === 'object' ? scan : null;
+      state.scanError = null;
+    },
+    SET_SCAN_ERROR(state, error) {
+      state.scanError = error || null;
+    },
+    SET_DRAFT(state, device) {
+      state.draft = device || null;
     },
     RESET(state) {
       Object.assign(state, initialState());
@@ -62,6 +78,11 @@ export default {
         settle('resolve', response.payload || {});
         return true;
       }
+      if (request === 'devicesScan') {
+        commit('SET_SCAN', response.payload);
+        return true;
+      }
+      if (request === 'devicesScanSuccess') return true; // ход поиска придёт отдельно
       return false;
     },
 
@@ -75,6 +96,30 @@ export default {
         dispatch('popup/show', { message: err.message, type: 'error', duration: 4000 }, { root: true });
       }
       if (err.code === 'CONFLICT') dispatch('request').catch((e) => logger.warn('[devices] перезапрос:', e.message));
+    },
+
+    // error/devicesScanError — поиск не запущен (Node-RED не подключён и т. п.)
+    handleScanError({ commit }, payload = {}) {
+      commit('SET_SCAN_ERROR', { code: payload.code || 'DEVICES_SCAN_ERROR', message: payload.message || 'Поиск не запущен' });
+    },
+
+    async requestScan({ dispatch, rootGetters }) {
+      const dID = rootGetters.dID;
+      if (!dID) return;
+      await dispatch('websocket/send', { type: 'get', request: 'devicesScan', name: dID, payload: {} }, { root: true });
+    },
+
+    async startScan({ dispatch, commit, rootGetters }, { durationSec = 60 } = {}) {
+      const dID = rootGetters.dID;
+      if (!dID) return;
+      commit('SET_SCAN_ERROR', null);
+      await dispatch('websocket/send', { type: 'post', request: 'devicesScan', name: dID, payload: { action: 'start', durationSec } }, { root: true });
+    },
+
+    async stopScan({ dispatch, rootGetters }) {
+      const dID = rootGetters.dID;
+      if (!dID) return;
+      await dispatch('websocket/send', { type: 'post', request: 'devicesScan', name: dID, payload: { action: 'stop' } }, { root: true });
     },
 
     // action: add (device) | edit (id, device) | delete (id) | rooms (rooms)
@@ -107,6 +152,9 @@ export default {
 
   getters: {
     loaded: (state) => state.loaded,
+    scan: (state) => state.scan,
+    scanError: (state) => state.scanError,
+    draft: (state) => state.draft,
     manifest: (state) => state.manifest,
     notInManifest: (state) => state.notInManifest,
     config: (state) => state.manifest?.config || null,

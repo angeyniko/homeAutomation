@@ -2248,3 +2248,5 @@ select.device-input option { color: #000; }
 }
 .device-errors { margin: 0.8rem 0 0; padding-left: 1.2rem; color: var(--red); font-size: 0.9rem; }
 .device-errors li:first-child { font-weight: 600; }
+.device-found { cursor: default; }
+.device-sample { margin: 0; padding-left: 1.1rem; font-size: 0.8rem; opacity: 0.8; overflow-wrap: anywhere; font-family: monospace; }

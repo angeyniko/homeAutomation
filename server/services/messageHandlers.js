@@ -311,6 +311,11 @@ const handleGet = async (clientId, data) => {
         sendResponse('devices', await deviceCatalog.get().getForApp(dID));
         break;
       }
+      case 'devicesScan': {
+        // Последний результат поиска новых устройств (или null)
+        sendResponse('devicesScan', deviceCatalog.get().getScan(dID));
+        break;
+      }
       case 'messages': {
         const session = auth.getSession(clientId);
         sendResponse('messages', { items: notifyService.getRecent(session.dID, session.level) });
@@ -592,6 +597,17 @@ const handlePost = async (clientId, data) => {
       } catch (e) {
         logger.logErrorMessage(`[messageHandlers] - devicesEdit(${pay.action}): ${e.code || ''} ${e.message}`);
         sendError('devicesEditError', e.message, { code: e.code || 'DEVICES_EDIT_ERROR', action: pay.action, warnings: e.warnings || [] });
+      }
+      break;
+    }
+
+    case 'devicesScan': {
+      try {
+        // Ход и итог поиска приходят отдельно: response/devicesScan
+        sendResponse('devicesScanSuccess', deviceCatalog.get().scan(dID, pay, actor));
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - devicesScan(${pay.action}): ${e.code || ''} ${e.message}`);
+        sendError('devicesScanError', e.message, { code: e.code || 'DEVICES_SCAN_ERROR', action: pay.action });
       }
       break;
     }

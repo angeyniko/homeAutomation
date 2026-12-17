@@ -179,4 +179,35 @@ describe('правка из приложения → Node-RED', () => {
     expect(devicesPush.map((a) => a[1])).toEqual(['admin']);
     expect(devicesPush[0][5].manifest.config).toEqual({ dID: 'igumen', devices: [] });
   });
+
+  test('поиск устройств: команда в Node-RED dID, ход и итог — администраторам, последний — по запросу', () => {
+    const nr = nodeRed();
+    const vueSent = [];
+    const ws = wsWith({ ...nr.conns, VUE_connections: [{ clientId: 'admin' }, { clientId: 'user' }] }, vueSent);
+    const levels = { admin: 3, user: 2 };
+    const cat = createDeviceCatalog({ store: fakeStore(), wsManager: ws, log, uuid: () => 's-1', getLevel: (c) => levels[c] });
+
+    expect(cat.scan('igumen', { action: 'start', durationSec: 9999 }, { username: 'admin' })).toEqual({ action: 'start', reqId: 's-1', durationSec: 600 });
+    expect(nr.sent).toEqual([{ type: 'post', request: 'devicesScan', name: 'igumen', payload: { reqId: 's-1', action: 'start', durationSec: 600 } }]);
+    expect(cat.getScan('igumen')).toBeNull();
+
+    const result = { reqId: 's-1', state: 'done', messages: 5, zigbee: { base: 'zigbee2mqtt', devices: [{ name: 'th_bed', exposes: [] }] },
+      topics: [{ topic: 'tele/boiler/SENSOR', count: 2, fields: [{ path: 'ENERGY.Power', kind: 'number', value: 12 }] }] };
+    expect(cat.onScanResult('igumen', result)).toEqual({ ok: true, pushed: 1 });
+    const push = vueSent.filter((a) => a[3] === 'devicesScan');
+    expect(push.map((a) => a[1])).toEqual(['admin']);
+    expect(push[0][5]).toMatchObject({ state: 'done', topics: result.topics, zigbee: result.zigbee });
+    expect(cat.getScan('igumen')).toMatchObject({ state: 'done', receivedAt: expect.any(String) });
+    expect(cat.getScan('dacha')).toBeNull();
+  });
+
+  test('поиск: плохое действие, Node-RED не подключён, слишком большой или неверный результат', () => {
+    const cat = createDeviceCatalog({ store: fakeStore(), wsManager: wsWith(nodeRed().conns), log });
+    expect(() => cat.scan('igumen', { action: 'scan' })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    const offline = createDeviceCatalog({ store: fakeStore(), wsManager: wsWith({}), log });
+    expect(() => offline.scan('igumen', { action: 'start' })).toThrow(expect.objectContaining({ code: 'NODERED_OFFLINE' }));
+    expect(cat.onScanResult('igumen', { state: 'weird' }).ok).toBe(false);
+    expect(cat.onScanResult('igumen', { state: 'done', topics: [{ topic: 'x', blob: 'x'.repeat(1600 * 1024) }] }).ok).toBe(false);
+    expect(cat.getScan('igumen')).toBeNull();
+  });
 });

@@ -17,7 +17,10 @@
 //     в описании нет (удалённые из devices.json или пришедшие из другого источника, например Modbus);
 //     новое описание само рассылается приложениям этого dID с уровнем EDIT_LEVEL (response/devices);
 //   • редактор устройств (post/devicesEdit): правка уходит в Node-RED этого dID, он проверяет её
-//     тем же разбором, пишет devices.json и отвечает init/devicesEditResult { reqId, ok, ... }.
+//     тем же разбором, пишет devices.json и отвечает init/devicesEditResult { reqId, ok, ... };
+//   • поиск новых устройств (post/devicesScan { action: start | stop, durationSec }): команда уходит в
+//     Node-RED этого dID, он присылает ход и итог (init/devicesScan) — сервер хранит последний результат
+//     в памяти и рассылает его администраторам этого dID (response/devicesScan).
 'use strict';
 
 const crypto = require('crypto');
@@ -98,6 +101,33 @@ function applyRooms(config, manifest) {
   return changed;
 }
 
+// Результат поиска от Node-RED: проверяется только форма — данные показываются приложению как есть
+const SCAN_MAX_BYTES = 1536 * 1024;
+const scanSchema = Joi.object({
+  reqId: Joi.string().max(64).allow(null),
+  state: Joi.string().valid('running', 'done', 'stopped').required(),
+  startedAt: Joi.string().max(64).allow(null),
+  until: Joi.string().max(64).allow(null),
+  durationSec: Joi.number().min(0).max(3600),
+  patterns: Joi.array().items(Joi.string().max(256)).max(20).default([]),
+  messages: Joi.number().min(0).default(0),
+  dropped: Joi.number().min(0).default(0),
+  zigbee: Joi.object({
+    base: Joi.string().max(128).required(),
+    devices: Joi.array().max(500).items(Joi.object().unknown(true)).default([]),
+  }).unknown(true).allow(null).default(null),
+  topics: Joi.array().max(500).items(Joi.object({ topic: Joi.string().max(512).required() }).unknown(true)).default([]),
+}).unknown(true);
+const SCAN_ACTIONS = ['start', 'stop'];
+
+function validateScan(payload) {
+  let size = 0;
+  try { size = Buffer.byteLength(JSON.stringify(payload)); } catch (e) { return { error: 'не JSON' }; }
+  if (size > SCAN_MAX_BYTES) return { error: `результат поиска ${size} байт, больше ${SCAN_MAX_BYTES}` };
+  const { error, value } = scanSchema.validate(payload);
+  return error ? { error: error.message } : { value };
+}
+
 function editError(code, message, extra = {}) {
   const e = new Error(message);
   e.code = code;
@@ -110,6 +140,7 @@ function createDeviceCatalog({
   getLevel = () => 0, uuid = () => crypto.randomUUID(), editTimeoutMs = EDIT_TIMEOUT_MS,
 } = {}) {
   const pendingEdits = new Map(); // reqId → { dID, resolve, reject, timer }
+  const lastScan = new Map(); // dID → последний результат поиска (в памяти: нужен только во время настройки)
 
   // Новое описание — администраторам этого dID (экран «Устройства» обновится сам)
   function pushManifest(dID, payload) {
@@ -120,6 +151,21 @@ function createDeviceCatalog({
       if (wsManager.sendToConnection('VUE_connections', clientId, 'response', 'devices', dID, payload)) sent++;
     }
     return sent;
+  }
+
+  function pushScan(dID, payload) {
+    if (!wsManager) return 0;
+    let sent = 0;
+    for (const { clientId } of wsManager.getUserConnections('VUE_connections', dID)) {
+      if (getLevel(clientId) < EDIT_LEVEL) continue;
+      if (wsManager.sendToConnection('VUE_connections', clientId, 'response', 'devicesScan', dID, payload)) sent++;
+    }
+    return sent;
+  }
+
+  function nodeRedConnection(dID) {
+    const conns = wsManager ? wsManager.getUserConnections('nRED_connections', dID) : [];
+    return conns.find((c) => c.connection?.ws && c.connection.ws.readyState === 1) || null;
   }
 
   // Новая конфигурация объекта — всем открытым приложениям этого dID (вошедшим: dID есть только у них)
@@ -201,8 +247,7 @@ function createDeviceCatalog({
     const { action, baseVersion } = request || {};
     if (!EDIT_ACTIONS.includes(action)) return Promise.reject(editError('BAD_REQUEST', `неизвестное действие ${action}`));
     if (typeof baseVersion !== 'string' || !baseVersion) return Promise.reject(editError('BAD_REQUEST', 'нет baseVersion'));
-    const conns = wsManager ? wsManager.getUserConnections('nRED_connections', dID) : [];
-    const conn = conns.find((c) => c.connection?.ws && c.connection.ws.readyState === 1);
+    const conn = nodeRedConnection(dID);
     if (!conn) return Promise.reject(editError('NODERED_OFFLINE', 'Node-RED объекта не подключён — правка невозможна'));
 
     const reqId = uuid();
@@ -240,13 +285,45 @@ function createDeviceCatalog({
     return true;
   }
 
-  return { accept, getForApp, edit, onEditResult, EDIT_LEVEL };
+  // Поиск новых устройств: команда → Node-RED; ход и итог придут отдельно (onScanResult)
+  function scan(dID, request, actor) {
+    const action = request?.action;
+    if (!SCAN_ACTIONS.includes(action)) throw editError('BAD_REQUEST', `неизвестное действие ${action}`);
+    const conn = nodeRedConnection(dID);
+    if (!conn) throw editError('NODERED_OFFLINE', 'Node-RED объекта не подключён — поиск невозможен');
+    const durationSec = Math.max(10, Math.min(600, Math.round(Number(request.durationSec) || 60)));
+    const reqId = uuid();
+    const payload = action === 'start' ? { reqId, action, durationSec } : { reqId, action };
+    conn.connection.ws.send(JSON.stringify({ type: 'post', request: 'devicesScan', name: dID, payload }));
+    log.logInfoMessage(`[deviceCatalog] - ${dID}: поиск устройств ${action}${action === 'start' ? ` ${durationSec} с` : ''} от ${actor?.username || '?'}`);
+    return { action, reqId, durationSec: payload.durationSec };
+  }
+
+  // Ход и итог поиска от Node-RED: init/devicesScan
+  function onScanResult(dID, payload) {
+    const { error, value } = validateScan(payload);
+    if (error) {
+      log.logErrorMessage(`[deviceCatalog] - ${dID}: результат поиска отклонён: ${error}`);
+      return { ok: false, error };
+    }
+    const result = { ...value, receivedAt: new Date().toISOString() };
+    lastScan.set(dID, result);
+    if (value.state !== 'running') {
+      log.logInfoMessage(`[deviceCatalog] - ${dID}: поиск ${value.state}: zigbee ${value.zigbee ? value.zigbee.devices.length : 0}, топиков ${value.topics.length}`);
+    }
+    return { ok: true, pushed: pushScan(dID, result) };
+  }
+
+  const getScan = (dID) => lastScan.get(dID) || null;
+
+  return { accept, getForApp, edit, onEditResult, scan, onScanResult, getScan, EDIT_LEVEL };
 }
 
 let instance = null;
 module.exports = {
   createDeviceCatalog,
   validateManifest,
+  validateScan,
   applyRooms,
   init: (deps) => { instance = createDeviceCatalog(deps); return instance; },
   get: () => {

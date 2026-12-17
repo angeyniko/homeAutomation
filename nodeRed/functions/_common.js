@@ -88,3 +88,14 @@ function getState() {
   }
   return st;
 }
+
+// Поиск устройств (вкладка «5. Поиск устройств»): пока он идёт, к подпискам устройств добавляются
+// шаблоны поиска (global scanTopics до global scanUntil). Подписки пересобираются при перечитывании
+// devices.json и переподключении к брокеру — шаблоны поиска при этом не теряются.
+function scanActive() {
+  return (global.get('scanUntil') || 0) > Date.now();
+}
+function withScanTopics(topics) {
+  const extra = scanActive() ? (global.get('scanTopics') || []) : [];
+  return [...new Set([...(topics || []), ...extra])];
+}

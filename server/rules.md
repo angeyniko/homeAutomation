@@ -59,9 +59,9 @@
 | Направление | type | Допустимые request |
 |---|---|---|
 | Vue → сервер | `auth` | `login`, `resume` (без сессии); `logout`, `refresh`, `changePassword`, `profile`, `updateProfile`, `telegramLinkCode`, `telegramUnlink` (нужна сессия) |
-| Vue → сервер | `get` | `config`, `statistics`, `schedules`, `scenarios`, `notification`, `notificationStatus`, `notificationSnapshot`, `messages`, `devices`, `videoCameras`, `videoSnapshot`, `videoStatus` |
-| Vue → сервер | `post` | `setpoints`, `system`, `sensors`, `wsConnect`, `videoSubscribe`, `devicesEdit` (уровень 3; `action: add \| edit \| delete \| rooms`), `notification` (`action: create \| edit \| delete`), `scenarios` (`action: create \| edit \| delete \| enable \| settings`), `add/del/update` + `schedules` / `statistics`, администрирование: `createUser`, `linkUserToDataSource`, `userConfigRequest`, `userConfigEdit`, `resetUserPassword`, `deleteUser` |
-| NodeRED → сервер | `init` | `init_ws` — регистрация соединения; `devices` — описание устройств объекта; `devicesEditResult` — ответ на правку устройств |
+| Vue → сервер | `get` | `config`, `statistics`, `schedules`, `scenarios`, `notification`, `notificationStatus`, `notificationSnapshot`, `messages`, `devices`, `devicesScan`, `videoCameras`, `videoSnapshot`, `videoStatus` |
+| Vue → сервер | `post` | `setpoints`, `system`, `sensors`, `wsConnect`, `videoSubscribe`, `devicesEdit` (уровень 3; `action: add \| edit \| delete \| rooms`), `devicesScan` (уровень 3; `action: start \| stop`), `notification` (`action: create \| edit \| delete`), `scenarios` (`action: create \| edit \| delete \| enable \| settings`), `add/del/update` + `schedules` / `statistics`, администрирование: `createUser`, `linkUserToDataSource`, `userConfigRequest`, `userConfigEdit`, `resetUserPassword`, `deleteUser` |
+| NodeRED → сервер | `init` | `init_ws` — регистрация соединения; `devices` — описание устройств объекта; `devicesEditResult` — ответ на правку устройств; `devicesScan` — ход и итог поиска устройств |
 | NodeRED → сервер | `post` | данные датчиков (`payload.room`, `item_name`, `item_value`; необязательно `item_type`, `title`, `group`) |
 | NodeRED → сервер | `message` | `notify` — оповещение |
 | Сервер → Vue | `response` | успешный ответ на запрос |
@@ -114,6 +114,11 @@
   - Сервер → NodeRED этого `dID`: `{ "type": "post", "request": "devicesEdit", "name": "<dID>", "payload": { reqId, action, baseVersion, id?, device?, rooms? } }`. Нет подключённого NodeRED — сразу ошибка `NODERED_OFFLINE`.
   - NodeRED → сервер: `{ "type": "init", "request": "devicesEditResult", "name": "<dID>", "payload": { reqId, ok, code?, error?, action?, what?, backup?, warnings? } }`. Отказы: `NOT_LOADED`, `BUSY`, `CONFLICT` (`baseVersion` не совпала), `BAD_REQUEST`, `EXISTS`, `NOT_FOUND`, `INVALID` (правка добавляет замечания разбора — они в `warnings`). При успехе NodeRED сохраняет `devices.backup-N.json`, пишет и перечитывает `devices.json` и присылает новое описание.
   - Сервер → Vue: `response/devicesEditSuccess { ok, action, what, backup, warnings }` или `error/devicesEditError { message, code, action, warnings }`. Нет ответа NodeRED за 10 с — `TIMEOUT`.
+- Поиск новых устройств (уровень 3; nodeRed/README.md, раздел 3.2):
+  - Vue → сервер: `post/devicesScan { action: "start" | "stop", durationSec }` (10–600 с) → `response/devicesScanSuccess { action, reqId, durationSec }` или `error/devicesScanError { message, code }` (`NODERED_OFFLINE`, `BAD_REQUEST`). Не рассылается другим клиентам.
+  - Сервер → NodeRED этого `dID`: `{ "type": "post", "request": "devicesScan", "name": "<dID>", "payload": { reqId, action, durationSec? } }`.
+  - NodeRED → сервер: `{ "type": "init", "request": "devicesScan", "name": "<dID>", "payload": { reqId, state: "running" | "done" | "stopped", startedAt, until, durationSec, patterns, messages, dropped, zigbee: { base, devices: [{ ieee, name, model, vendor, description, supported, interviewed, disabled, exposes }] } | null, topics: [{ topic, count, retain, fields?: [{ path, kind, value }], kind?, value? }] } }` — ход и итог; не больше 1,5 МБ.
+  - Сервер хранит последний результат в памяти (по `dID`) и рассылает его приложениям этого `dID` с уровнем 3: `response/devicesScan`. `get/devicesScan` (уровень 3) → последний результат или `null`.
 - Датчики отправлять как `post` с обязательными `room`, `item_name`, `item_value`. Сервер ставит их в очередь по ключу `type|name|request|room|item_name`: повтор с тем же ключом заменяет значение. Очередь обрабатывается каждые 15 с, до 3 повторов с паузой не меньше 5 с.
 - Оповещения: `{ "type": "message", "request": "notify", "name": "<dID>", "payload": { "level": 1, "message": "...", "severity": "alarm", "title": "...", "room": "...", "item_name": "..." } }`.
   - `level` (1..3, по умолчанию 1) — минимальный уровень получателя (`permissionLevel >= level`).

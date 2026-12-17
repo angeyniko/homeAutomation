@@ -170,10 +170,11 @@ function build() {
     'Все сообщения на сервер проходят «Проверка → сервер».\n' +
     'Своя логика: оповещение — в link in «Оповещение» ({ message, severity }).', 170, 40);
   const wsIn = add({ ...base(t3, 'WS сервер (вход)', 'websocket in', 140, 100), server: '', client: WS, wires: [[ref(t3, 'Разбор сообщений сервера')]] });
-  fn(t3, 'Разбор сообщений сервера', 'comWsIn', 5, 390, 100, [
+  fn(t3, 'Разбор сообщений сервера', 'comWsIn', 6, 390, 100, [
     [ref(t3, 'Команды сервера')], [ref(t3, 'Текст из Telegram (резерв)')], [ref(t3, 'Прочее с сервера')],
-    [ref(t3, 'Сценарии с сервера')], [ref(t3, 'Правка устройств')],
+    [ref(t3, 'Сценарии с сервера')], [ref(t3, 'Правка устройств')], [ref(t3, 'Поиск устройств')],
   ]);
+  const scanCmdOut3 = linkOut(t3, 'Поиск устройств', 640, 140);
   const editOut3 = linkOut(t3, 'Правка устройств', 640, 20);
   const scnOut3 = linkOut(t3, 'Сценарии с сервера', 645, 180);
   const cmdOut = linkOut(t3, 'Команды сервера', 635, 60);
@@ -196,7 +197,9 @@ function build() {
     ...base(t3, 'MQTT вход', 'mqtt in', 360, 500), topic: '', qos: '1', datatype: 'auto-detect',
     broker: BROKER, nl: false, rap: true, rh: 0, inputs: 1, wires: [[ref(t3, 'Предобработка MQTT')]],
   });
-  fn(t3, 'Предобработка MQTT', 'comMqttIn', 1, 580, 500, [[ref(t3, 'Данные MQTT')]]);
+  fn(t3, 'Предобработка MQTT', 'comMqttIn', 2, 580, 500, [[ref(t3, 'Данные MQTT')], [ref(t3, 'Топики для поиска')]]);
+  const scanDataOut3 = linkOut(t3, 'Топики для поиска', 785, 540);
+  const scanSubsIn3 = linkIn(t3, 'Подписки поиска', 135, 500, [[mqttIn.id]]);
   inject(t3, 'Старт MQTT', { once: true, delay: '0.2' }, 650, 380, [[ref(t3, 'Подключение к MQTT')]]);
   fn(t3, 'Подключение к MQTT', 'comMqttConnect', 1, 870, 380, [[mqttIn.id]]);
   // Подписки теряются при перезапуске «MQTT вход» — после каждого подключения подписываемся заново
@@ -248,6 +251,24 @@ function build() {
   catchAll(t4, 140, 480, [[ref(t4, 'Ошибки')]], true); // «файла нет» ловит свой catch
   debug(t4, 'Ошибки', 600, 450, { full: true });
 
+  // ── Вкладка 5. Поиск устройств ────────────────────────────────────────
+  const t5 = tab('scan', '5. Поиск устройств',
+    'Поиск новых устройств по запросу из приложения: zigbee2mqtt/bridge/devices и топики, которых нет в devices.json.');
+  comment(t5, 'Поиск новых устройств',
+    'Запускается из приложения (меню «Устройства» → «Поиск»), длится 10–600 с.\n' +
+    'На это время «MQTT вход» подписывается ещё и на NR_SCAN_TOPICS (по умолчанию #).\n' +
+    'Собирается: список устройств zigbee2mqtt (модель, поля) и топики не из devices.json с образцом полей.\n' +
+    'Ход и результат уходят на сервер (init/devicesScan) и в приложение; devices.json не меняется.', 170, 40);
+  const scanCmdIn5 = linkIn(t5, 'Команды поиска', 135, 100, [[ref(t5, 'Поиск: управление')]]);
+  inject(t5, 'Таймер 2 с', { once: true, delay: '2', repeat: '2', topic: 'tick' }, 140, 160, [[ref(t5, 'Поиск: управление')]]);
+  fn(t5, 'Поиск: управление', 'scanCtl', 2, 380, 120, [[ref(t5, 'Подписки MQTT')], [ref(t5, '→ В сервер')]]);
+  const scanSubsOut5 = linkOut(t5, 'Подписки MQTT', 605, 100);
+  const toServer5 = linkOut(t5, '→ В сервер', 595, 140);
+  const scanDataIn5 = linkIn(t5, 'Сообщения MQTT', 135, 240, [[ref(t5, 'Поиск: сбор')]]);
+  fn(t5, 'Поиск: сбор', 'scanCollect', 0, 380, 240, []);
+  catchAll(t5, 140, 320, [[ref(t5, 'Ошибки')]]);
+  debug(t5, 'Ошибки', 330, 320, { full: true });
+
   // ── Связи между вкладками ─────────────────────────────────────────────
   connect(cfgOut, cfgIn2, cfgIn3, cfgIn4);
   connect(mqttDataOut, mqttData);
@@ -262,6 +283,10 @@ function build() {
   connect(toNotify2, notifyIn);
   connect(editOut3, editIn1);
   connect(toServer1, toServerIn);
+  connect(scanCmdOut3, scanCmdIn5);
+  connect(scanSubsOut5, scanSubsIn3);
+  connect(toServer5, toServerIn);
+  connect(scanDataOut3, scanDataIn5);
 
   return nodes;
 }

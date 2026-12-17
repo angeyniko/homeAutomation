@@ -5,3 +5,15 @@ client/dist/
 nodeRed/devices.json
 nodeRed/scenarios.json
 nodeRed/*.last-good.json
+nodeRed/*.backup-*.json
+
+# Сервер: настройки, секреты и данные объекта (INSTALL.md) — не в git
+server/conf.env
+server/data/*
+!server/data/.gitkeep
+server/.configData/
+server/tmp/
+
+# Клиент: локальные настройки сборки (адрес WS-сервера объекта)
+client/.env.local
+client/.env.*.local

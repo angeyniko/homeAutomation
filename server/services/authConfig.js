@@ -65,6 +65,7 @@ const REQUIRED_LEVEL = {
     schedules: 2,
     scenarios: 2,
     devices: 2,
+    devicesScan: 3,
     notification: 1,
     notificationStatus: 1,
     notificationSnapshot: 1,
@@ -95,6 +96,7 @@ const REQUIRED_LEVEL = {
     deleteUser: 3,
     resetUserPassword: 3,
     devicesEdit: 3,
+    devicesScan: 3,
   },
 };
 
@@ -143,5 +145,6 @@ module.exports = {
     'notification', 'scenarios',
     // Правку устройств сервер сам передаёт Node-RED и ждёт ответа; описание рассылает deviceCatalog
     'devicesEdit',
+    'devicesScan',
   ]),
 };

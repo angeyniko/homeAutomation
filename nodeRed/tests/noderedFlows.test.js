@@ -17,6 +17,19 @@ function store(initial = {}) {
   return { get: (k) => data[k], set: (k, v) => { data[k] = v; }, data };
 }
 
+// Как Node-RED: на выход — сообщение (объект), null или массив сообщений; массив в массиве
+// («Function tried to send a message of type Array») и не объект — ошибка
+function checkShape(name, outputs, result) {
+  if (result === null || result === undefined) return;
+  const isMsg = (m) => m === null || m === undefined || (typeof m === 'object' && !Array.isArray(m));
+  const outs = outputs > 1 || Array.isArray(result) ? result : [result];
+  if (!Array.isArray(outs)) throw new Error(`${name}: при ${outputs} выходах нужен массив`);
+  outs.forEach((o, i) => {
+    const ok = Array.isArray(o) ? o.every(isMsg) : isMsg(o);
+    if (!ok) throw new Error(`${name}: выход ${i + 1} — не сообщение: ${JSON.stringify(o).slice(0, 80)}`);
+  });
+}
+
 // Среда выполнения: глобальный контекст общий, flow — у каждой вкладки свой
 function runtime(envVars = {}) {
   const global = store();
@@ -29,6 +42,7 @@ function runtime(envVars = {}) {
     const env = { get: (k) => envVars[k] };
     // eslint-disable-next-line no-new-func
     const result = new Function('msg', 'node', 'flow', 'global', 'env', n.func)(msg, node, flow, global, env);
+    checkShape(name, n.outputs, result);
     return { result, node, flow };
   };
   const flowOf = (tabLabel) => {
@@ -44,6 +58,9 @@ function loaded(config = EXAMPLE) {
   return { ...rt, summary: r.result[0].payload, parseNode: r.node, parsed: r.result };
 }
 
+// «Предобработка MQTT»: выход 1 — данные устройств (выход 2 — поиск устройств)
+const pre = (r) => (r ? r[0] : null);
+
 const posts = (result) => (result && result[0] ? result[0].map((m) => m.payload) : []);
 
 describe('сборка и структура flows.json', () => {
@@ -51,9 +68,9 @@ describe('сборка и структура flows.json', () => {
     expect(fs.readFileSync(FLOWS_FILE, 'utf8')).toBe(json());
   });
 
-  test('четыре вкладки, провода и link-связи указывают на существующие узлы', () => {
+  test('пять вкладок, провода и link-связи указывают на существующие узлы', () => {
     expect(flows.filter((n) => n.type === 'tab').map((n) => n.label))
-      .toEqual(['1. Инициализация', '2. Устройства', '3. Коммуникации', '4. Сценарии']);
+      .toEqual(['1. Инициализация', '2. Устройства', '3. Коммуникации', '4. Сценарии', '5. Поиск устройств']);
     for (const n of flows) {
       for (const w of (n.wires || []).flat()) expect(byId.has(w)).toBe(true);
       for (const l of n.links || []) {
@@ -317,21 +334,21 @@ describe('Коммуникации: MQTT', () => {
       { id: 'a', topic: 'x/a', room: 'r', points: [{ item_name: 'dT1' }] },
       { id: 'w', topic: 'x/+/state', room: 'r', points: [{ item_name: 'dT2' }] },
     ] });
-    expect(run('Предобработка MQTT', { topic: 'x/zzz', payload: '1' }).result).toBeNull();
-    expect(run('Предобработка MQTT', { topic: 'x/a', payload: Buffer.from(' 21.5 ') }).result)
+    expect(pre(run('Предобработка MQTT', { topic: 'x/zzz', payload: '1' }).result)).toBeNull();
+    expect(pre(run('Предобработка MQTT', { topic: 'x/a', payload: Buffer.from(' 21.5 ') }).result))
       .toMatchObject({ payload: 21.5, keys: ['sensors|r|dT1'] });
-    expect(run('Предобработка MQTT', { topic: 'x/a', payload: '{"t":1}' }).result.payload).toEqual({ t: 1 });
-    expect(run('Предобработка MQTT', { topic: 'x/a', payload: 'ON' }).result.payload).toBe('ON');
-    expect(run('Предобработка MQTT', { topic: 'x/q/state', payload: 'true' }).result).toMatchObject({ payload: true, keys: ['sensors|r|dT2'] });
+    expect(pre(run('Предобработка MQTT', { topic: 'x/a', payload: '{"t":1}' }).result).payload).toEqual({ t: 1 });
+    expect(pre(run('Предобработка MQTT', { topic: 'x/a', payload: 'ON' }).result).payload).toBe('ON');
+    expect(pre(run('Предобработка MQTT', { topic: 'x/q/state', payload: 'true' }).result)).toMatchObject({ payload: true, keys: ['sensors|r|dT2'] });
     const big = run('Предобработка MQTT', { topic: 'x/a', payload: 'a'.repeat(70000) });
     expect(big.result).toBeNull();
     expect(big.node.warn).toHaveBeenCalled();
-    expect(run('Предобработка MQTT', { topic: 'x/a', payload: '{bad' }).result).toBeNull();
+    expect(pre(run('Предобработка MQTT', { topic: 'x/a', payload: '{bad' }).result)).toBeNull();
   });
 });
 
 describe('Устройства: нормализация', () => {
-  const mqttMsg = (rt, topic, payload) => rt.run('Предобработка MQTT', { topic, payload: JSON.stringify(payload) }).result;
+  const mqttMsg = (rt, topic, payload) => pre(rt.run('Предобработка MQTT', { topic, payload: JSON.stringify(payload) }).result);
 
   test('датчик Zigbee2MQTT → post в формате сервера', () => {
     const rt = loaded();
@@ -382,7 +399,7 @@ describe('Устройства: команды сервера', () => {
 
   test('реле: состояние уходит и в датчик, и в уставку', () => {
     const rt = loaded();
-    const msg = rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/relay_lamp', payload: '{"state":"ON"}' }).result;
+    const msg = pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/relay_lamp', payload: '{"state":"ON"}' }).result);
     expect(posts(rt.run('Нормализация', msg).result).map((p) => [p.request, p.payload.item_name, p.payload.item_value]))
       .toEqual([['sensors', 'aLamp01', true], ['setpoints', 'sLamp01', true]]);
   });
@@ -445,7 +462,7 @@ describe('Устройства: опрос, связь, переотправка
     expect(r.node.status).toHaveBeenLastCalledWith(expect.objectContaining({ fill: 'yellow', text: 'на связи: 0 из 4, ждём данные: 4' }));
     expect(dump()).toEqual(Array(4).fill('ждём данные'));
 
-    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result);
+    rt.run('Нормализация', pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result));
     const up = rt.run('Опрос и связь', {});
     expect(up.result[1][0].payload.payload).toMatchObject({ item_name: 'dConnect01', item_value: true });
     expect(up.result[2]).toBeNull(); // первое появление — не «восстановлена»
@@ -463,7 +480,7 @@ describe('Устройства: опрос, связь, переотправка
     expect(down[1].map((m) => m.payload.payload)).toEqual([expect.objectContaining({ item_name: 'dConnect01', item_value: false })]);
     expect(rt.run('Опрос и связь', {}).result).toBeNull(); // повторно не оповещает
 
-    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result);
+    rt.run('Нормализация', pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result));
     const up = rt.run('Опрос и связь', {}).result;
     expect(up[2][0].payload).toMatchObject({ severity: 'ok', message: 'Связь с устройством «Датчик Гостиная» восстановлена' });
     expect(up[1][0].payload.payload).toMatchObject({ item_name: 'dConnect01', item_value: true });
@@ -479,7 +496,7 @@ describe('Устройства: опрос, связь, переотправка
 
   test('переотправка последних значений и сброс при новой конфигурации', () => {
     const rt = loaded();
-    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20,"humidity":50}' }).result);
+    rt.run('Нормализация', pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20,"humidity":50}' }).result));
     rt.run('Опрос и связь', {});
     const out = posts(rt.run('Последние значения', {}).result);
     expect(out.map((p) => p.payload.item_name)).toEqual(['dTemp01', 'dHum01', 'dConnect01']);
@@ -495,7 +512,7 @@ describe('Устройства: опрос, связь, переотправка
 
   test('сводка по устройствам', () => {
     const rt = loaded();
-    rt.run('Нормализация', rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result);
+    rt.run('Нормализация', pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/th_living', payload: '{"temperature":20}' }).result));
     const dump = rt.run('Сводка по устройствам', {}).result.payload;
     expect(dump[0]).toMatchObject({ id: 'th_living', values: { dTemp01: 20, dHum01: null } });
     expect(runtime().run('Сводка по устройствам', {}).result.payload).toBe('конфигурация не загружена');
@@ -586,5 +603,122 @@ describe('Коммуникации: сервер', () => {
     expect(rt.flowOf('3. Коммуникации').get('wsOnline')).toBe(false);
     expect(status('green')).not.toBeNull();
     expect(runtime().run('Подключение к серверу', { status: { fill: 'green' } }).result).toBeNull(); // без конфигурации
+  });
+});
+
+describe('Поиск устройств', () => {
+  const BRIDGE = [
+    { ieee_address: '0x00', type: 'Coordinator', friendly_name: 'Coordinator' },
+    { ieee_address: '0x01', type: 'EndDevice', friendly_name: 'th_bed', interview_completed: true, supported: true,
+      definition: { model: 'WSDCGQ11LM', vendor: 'Aqara', description: 'Temperature and humidity sensor', exposes: [
+        { type: 'numeric', property: 'temperature', access: 1, unit: '°C' },
+        { type: 'numeric', property: 'humidity', access: 1, unit: '%' },
+        { type: 'numeric', property: 'linkquality', access: 1 },
+      ] } },
+    { ieee_address: '0x02', type: 'Router', friendly_name: 'lamp_hall', definition: { model: 'X', vendor: 'IKEA', exposes: [
+      { type: 'light', features: [
+        { type: 'binary', property: 'state', access: 7, value_on: 'ON', value_off: 'OFF' },
+        { type: 'numeric', property: 'brightness', access: 7, value_min: 0, value_max: 254 },
+      ] },
+    ] } },
+  ];
+  let clock;
+  beforeEach(() => { clock = 1_000_000; jest.spyOn(Date, 'now').mockImplementation(() => clock); });
+  afterEach(() => jest.restoreAllMocks());
+
+  const start = (rt, extra = {}) => rt.run('Поиск: управление', { payload: { type: 'post', request: 'devicesScan', payload: { reqId: 's1', action: 'start', durationSec: 30, ...extra } } });
+  const mqtt = (rt, topic, payload, retain = false) => {
+    const r = rt.run('Предобработка MQTT', { topic, payload: typeof payload === 'string' ? payload : JSON.stringify(payload), retain }).result;
+    if (r && r[1]) rt.run('Поиск: сбор', r[1]);
+    return r;
+  };
+  const tick = (rt) => rt.run('Поиск: управление', { topic: 'tick' }).result;
+
+  test('команда сервера post/devicesScan — на выход 6 «Разбора сообщений сервера»', () => {
+    const { run } = loaded();
+    const r = run('Разбор сообщений сервера', { payload: JSON.stringify({ type: 'post', request: 'devicesScan', name: 'igumen', payload: { action: 'start' } }) }).result;
+    expect(r.map((x) => (x ? 1 : 0))).toEqual([0, 0, 0, 0, 0, 1]);
+  });
+
+  test('старт: подписка на # вместе с топиками устройств, ход — на сервер', () => {
+    const rt = loaded();
+    const [subs, report] = start(rt).result;
+    expect(subs[0]).toEqual({ action: 'unsubscribe', topic: true });
+    expect(subs[1].topic).toEqual([...rt.summary.topics, '#']);
+    expect(report.payload).toMatchObject({ type: 'init', request: 'devicesScan', payload: { reqId: 's1', state: 'running', durationSec: 30, patterns: ['#'] } });
+    expect(rt.global.get('scanUntil')).toBe(clock + 30000);
+    // переподключение к брокеру и перечитывание devices.json во время поиска сохраняют «#»
+    rt.flowOf('3. Коммуникации').set('mqttOnline', false);
+    const re = rt.run('Переподписка MQTT', { status: { fill: 'green' } }).result;
+    expect(re[0][1].topic).toContain('#');
+    expect(rt.run('Подписки и регистрация', { payload: rt.summary }).result[0][1].topic).toContain('#');
+  });
+
+  test('NR_SCAN_TOPICS, длительность 10…600 с', () => {
+    const rt = runtime({ NR_SCAN_TOPICS: 'zigbee2mqtt/#, tele/+/SENSOR' });
+    rt.run('Разбор конфигурации', { payload: JSON.stringify(EXAMPLE) });
+    const [, report] = rt.run('Поиск: управление', { payload: { payload: { action: 'start', durationSec: 5000 } } }).result;
+    expect(report.payload.payload).toMatchObject({ patterns: ['zigbee2mqtt/#', 'tele/+/SENSOR'], durationSec: 600 });
+  });
+
+  test('сбор: устройства zigbee2mqtt, незнакомые топики с полями; служебные и известные — нет', () => {
+    const rt = loaded();
+    start(rt);
+    expect(pre(mqtt(rt, 'zigbee2mqtt/th_living', { temperature: 21 }))).toMatchObject({ keys: expect.any(Array) }); // известный — как раньше
+    mqtt(rt, 'zigbee2mqtt/bridge/devices', BRIDGE, true);
+    mqtt(rt, 'zigbee2mqtt/th_bed', { temperature: 19.5, humidity: 51, battery: 100, last_seen: 'x'.repeat(60) });
+    mqtt(rt, 'zigbee2mqtt/th_bed', { temperature: 19.6, humidity: 51 });
+    mqtt(rt, 'tele/boiler/SENSOR', { Time: 't', ENERGY: { Power: 12, Voltage: 230 } });
+    mqtt(rt, 'stat/boiler/POWER', 'ON');
+    mqtt(rt, 'zigbee2mqtt/lamp_hall/set', { state: 'ON' });
+    mqtt(rt, 'zigbee2mqtt/lamp_hall/availability', 'online');
+    mqtt(rt, '$SYS/broker/uptime', '1');
+    const scan = rt.flowOf('5. Поиск устройств').get('scan');
+    expect(scan.zigbee.base).toBe('zigbee2mqtt');
+    expect(scan.zigbee.devices.map((d) => d.name)).toEqual(['th_bed', 'lamp_hall']);
+    expect(scan.zigbee.devices[0]).toMatchObject({ model: 'WSDCGQ11LM', vendor: 'Aqara', supported: true, interviewed: true });
+    expect(scan.zigbee.devices[1].exposes).toEqual([
+      { property: 'state', type: 'binary', access: 7, group: 'light', value_on: 'ON', value_off: 'OFF' },
+      { property: 'brightness', type: 'numeric', access: 7, group: 'light', value_min: 0, value_max: 254 },
+    ]);
+    expect(Object.keys(scan.topics).sort()).toEqual(['stat/boiler/POWER', 'tele/boiler/SENSOR', 'zigbee2mqtt/th_bed']);
+    expect(scan.topics['zigbee2mqtt/th_bed'].count).toBe(2);
+    expect(scan.topics['zigbee2mqtt/th_bed'].fields).toEqual([
+      { path: 'temperature', kind: 'number', value: 19.6 }, { path: 'humidity', kind: 'number', value: 51 },
+    ]);
+    expect(scan.topics['tele/boiler/SENSOR'].fields).toContainEqual({ path: 'ENERGY.Power', kind: 'number', value: 12 });
+    expect(scan.topics['stat/boiler/POWER']).toMatchObject({ kind: 'string', value: 'ON' });
+  });
+
+  test('ход раз в 3 с при изменениях; по окончании — подписки без #, итог «done»', () => {
+    const rt = loaded();
+    start(rt);
+    mqtt(rt, 'tele/boiler/SENSOR', { ENERGY: { Power: 12 } });
+    clock += 1000;
+    expect(tick(rt)).toBeNull();
+    clock += 2500;
+    const [, progress] = tick(rt);
+    expect(progress.payload.payload).toMatchObject({ state: 'running', messages: 1 });
+    expect(progress.payload.payload.topics[0].topic).toBe('tele/boiler/SENSOR');
+    clock += 3000;
+    expect(tick(rt)).toBeNull(); // нового нет
+    clock += 30000;
+    const [subs, done] = tick(rt);
+    expect(subs[1].topic).toEqual(rt.summary.topics);
+    expect(done.payload.payload.state).toBe('done');
+    expect(rt.global.get('scanUntil')).toBe(0);
+    expect(pre(mqtt(rt, 'tele/other/SENSOR', { a: 1 }))).toBeNull(); // поиск закончен — незнакомые снова отбрасываются
+  });
+
+  test('стоп и повторный старт', () => {
+    const rt = loaded();
+    start(rt);
+    mqtt(rt, 'tele/boiler/SENSOR', { ENERGY: { Power: 12 } });
+    const [subs, stopped] = rt.run('Поиск: управление', { payload: { payload: { action: 'stop' } } }).result;
+    expect(subs[1].topic).not.toContain('#');
+    expect(stopped.payload.payload).toMatchObject({ state: 'stopped' });
+    expect(stopped.payload.payload.topics).toHaveLength(1);
+    const [, again] = start(rt).result;
+    expect(again.payload.payload.topics).toHaveLength(0); // новый поиск — с нуля
   });
 });

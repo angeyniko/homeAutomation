@@ -28,6 +28,9 @@ npm test
 
 ## Инструкции
 
+- [../INSTALL.md](../INSTALL.md) — установка объекта по шагам: диск `/serve`, Mosquitto, Zigbee2MQTT, сервер, Node-RED, приложение, nginx.
+- [docs/serve-disk.md](docs/serve-disk.md) — диск `/serve` и overlayroot.
+
 - [docs/modbus-tcp.md](docs/modbus-tcp.md) — Modbus TCP: контроллер по сети, карта тегов, эмулятор, диагностика.
 - [docs/modbus-rtu.md](docs/modbus-rtu.md) — Modbus RTU: RS-485, роли Master/Slave, `modbusConf.json`, проверка без железа.
 - [docs/cameras.md](docs/cameras.md) — видеокамеры и муляжи.

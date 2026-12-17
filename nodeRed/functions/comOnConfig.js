@@ -3,8 +3,9 @@
 // выход 2 → «В сервер» (init/init_ws и описание устройств init/devices, если соединение уже есть).
 // dID соединения сервер берёт из первого сообщения: смена dID — после переподключения
 // (перезапуск потоков или Node-RED).
+// @include _common
 
-const topics = (msg.payload && msg.payload.topics) || [];
+const topics = withScanTopics((msg.payload && msg.payload.topics) || []);
 const mqtt = [{ action: 'unsubscribe', topic: true }];
 if (topics.length) mqtt.push({ action: 'subscribe', topic: topics });
 const nr = global.get('nr');

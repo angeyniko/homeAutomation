@@ -26,6 +26,7 @@ const { createCommandGateway } = require('./services/commandGateway.js');
 
 const { addMessageToQueue, processAllQueues, messageQueue } = require('./services/messageStore.js');
 const { createHealthMonitor, isLoopback } = require('./services/healthMonitor.js');
+const { forwardedClientIp } = require('./services/clientAddress.js');
 const { handleAuth, handleGet, handlePost } = require('./services/messageHandlers.js');
 
 // conf.env загружается в services/authConfig.js (подключён выше)
@@ -453,6 +454,9 @@ if (NODERED_ENABLED) {
                         .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - сценарии → ${dID}: ${e.message}`));
                     } else if (checkInputMessage.data.request === 'devicesEditResult' && dID) {
                       deviceCatalog.get().onEditResult(dID, checkInputMessage.data.payload);
+                    } else if (checkInputMessage.data.request === 'devicesScan' && dID) {
+                      // Поиск новых устройств: ход и итог — администраторам этого dID
+                      deviceCatalog.get().onScanResult(dID, checkInputMessage.data.payload);
                     } else if (checkInputMessage.data.request === 'devices' && dID) {
                       // Описание устройств объекта (devices.json Node-RED): копия, комнаты, рассылка приложениям
                       deviceCatalog.get().accept(dID, checkInputMessage.data.payload)
@@ -498,9 +502,11 @@ if (NODERED_ENABLED) {
 }
 // Работаем с Dashboard
 
-WSSDash.on('connection', (ws) => {
+WSSDash.on('connection', (ws, req) => {
   logger.logInfoMessage(`[Serverapp] - WSSDash.on - Новое подключение Dashboard (VUE)`);
-  const connectionId = wsManager.registerConnection(ws, 'dashboard', null);
+  // За nginx (TRUST_PROXY=true) — адрес клиента из X-Forwarded-For (services/clientAddress.js)
+  const forwardedIp = forwardedClientIp(req, cfg.TRUST_PROXY);
+  const connectionId = wsManager.registerConnection(ws, 'dashboard', null, null, forwardedIp);
   auth.trackConnection(connectionId); // отсчёт AUTH_TIMEOUT_MS до входа
 
   logger.logDevMessage(`[Serverapp] - WSSDash.on - VUE соединение зарегистрировано: ${connectionId}`);

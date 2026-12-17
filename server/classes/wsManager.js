@@ -21,8 +21,9 @@ class WsManager {
   }
 
   // ── Регистрация ────────────────────────────────────────────────────
-  registerConnection(ws, connectionType, dID = null, key = null) {
-    const remoteAddress = ws._socket?.remoteAddress || 'unknown';
+  // forwardedIp — адрес клиента за обратным прокси (services/clientAddress.js), иначе адрес сокета
+  registerConnection(ws, connectionType, dID = null, key = null, forwardedIp = null) {
+    const remoteAddress = forwardedIp || ws._socket?.remoteAddress || 'unknown';
     const remotePort = ws._socket?.remotePort || 'unknown';
     const fullAddress = `${(remoteAddress || '').replace(/^::ffff:/, '')}:${remotePort}`;
 

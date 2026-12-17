@@ -402,6 +402,10 @@ export default {
         await dispatch('devices/handleError', response.payload || {}, { root: true });
         return;
       }
+      if (request === 'devicesScanError') {
+        await dispatch('devices/handleScanError', response.payload || {}, { root: true });
+        return;
+      }
 
       dispatch('popup/show', { message, type: 'error', duration: 3000 }, { root: true });
 

@@ -6,9 +6,14 @@
   <div class="scenario-page device-page">
     <div class="scenario-toolbar">
       <h3>Устройства</h3>
-      <button type="button" class="notification-chip" data-test="new" :disabled="!manifest" @click="$router.push('/devices/new')">
-        + Новое
-      </button>
+      <div class="notification-chips">
+        <button type="button" class="notification-chip" data-test="scan" :disabled="!manifest" @click="$router.push('/devices/scan')">
+          Поиск
+        </button>
+        <button type="button" class="notification-chip" data-test="new" :disabled="!manifest" @click="$router.push('/devices/new')">
+          + Новое
+        </button>
+      </div>
     </div>
 
     <p v-if="!loaded" class="notification-hint">Загрузка…</p>

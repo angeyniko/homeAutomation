@@ -18,6 +18,9 @@
     <p v-else-if="notFound" class="notification-error" data-test="not-found">Устройство {{ deviceId }} не найдено — возможно, его удалили или переименовали.</p>
 
     <template v-else-if="form">
+      <p v-if="fromScan" class="notification-hint warning" data-test="from-scan">
+        Черновик из поиска устройств: проверьте названия, комнату и имена параметров, затем сохраните.
+      </p>
       <!-- JSON -->
       <section v-if="jsonMode" class="settings-group scenario-section">
         <p class="notification-hint">Описание устройства, как в devices.json. Ошибки покажет проверка при сохранении.</p>
@@ -206,6 +209,7 @@ export default {
       openPoints: {},
       leaveWarning: false,
       notFound: false,
+      fromScan: false,
       base: null, // устройство из devices.json, с которого начат черновик (JSON) — сверка перед сохранением
       requests: REQUESTS,
       types: TYPES,
@@ -256,7 +260,11 @@ export default {
     load() {
       if (this.form || !this.manifest) return;
       if (this.isNew) {
-        this.form = emptyForm();
+        // Черновик из поиска устройств: имена и комнату проверяет человек
+        const draft = this.$store.getters['devices/draft'];
+        this.fromScan = Boolean(draft);
+        this.form = draft ? toForm(draft) : emptyForm();
+        if (draft) this.$store.commit('devices/SET_DRAFT', null);
       } else {
         const raw = this.rawById(this.deviceId);
         if (!raw) {
@@ -267,7 +275,8 @@ export default {
         this.base = JSON.stringify(raw);
       }
       this.notFound = false;
-      this.initial = this.snapshot();
+      // Черновик из поиска ещё не сохранён — выход без сохранения предупреждает
+      this.initial = this.fromScan ? '' : this.snapshot();
     },
     snapshot() {
       // В обоих режимах — одно представление: сравнение «есть изменения» не зависит от режима

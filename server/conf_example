@@ -42,7 +42,7 @@ AUTH_LOGIN_WINDOW_MS=900000
 AUTH_LOGIN_LOCK_MS=900000
 AUTH_TIMEOUT_MS=60000                 # сколько соединение Dashboard ждёт входа, потом закрывается; 0 — не закрывать
 AUTH_STRICT=FALSE
-TRUST_PROXY=FALSE
+TRUST_PROXY=FALSE                    # true — приложение открывают через nginx на этой машине: адрес клиента из X-Forwarded-For (INSTALL.md, 8.4)
 
 DEFAULT_USER_NAME='poddy'
 DEFAULT_USER_PASSWORD='poddyPASS'
