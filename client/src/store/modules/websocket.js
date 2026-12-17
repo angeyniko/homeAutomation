@@ -17,6 +17,7 @@ const AWAIT_MAP = {
   login:          { success: 'loginSuccess',          error: 'loginError' },
   resume:         { success: 'loginSuccess',          error: 'resumeError' },
   refresh:        { success: 'refreshSuccess',        error: 'refreshError' },
+  profile:        { success: 'profile',               error: 'profileError' },
   changePassword: { success: 'changePasswordSuccess', error: 'changePasswordError' },
 };
 
@@ -71,13 +72,17 @@ export default {
   state: () => ({
     socket: null,
     connected: false,        // реактивный флаг (readyState сам по себе не реактивен)
+    connectedAt: null,       // когда открыто текущее соединение (мс); null — нет связи
     reconnectAttempts: 0,
     explicitDisconnect: false,
   }),
 
   mutations: {
     SET_SOCKET(state, socket) { state.socket = socket; },
-    SET_CONNECTED(state, v) { state.connected = !!v; },
+    SET_CONNECTED(state, v) {
+      state.connected = !!v;
+      state.connectedAt = v ? Date.now() : null;
+    },
     SET_RECONNECT_ATTEMPTS(state, n) { state.reconnectAttempts = n; },
     SET_EXPLICIT_DISCONNECT(state, v) { state.explicitDisconnect = v; },
   },
@@ -385,5 +390,7 @@ export default {
 
   getters: {
     isConnected: (state) => state.connected,
+    connectedAt: (state) => state.connectedAt,
+    serverUrl: () => WS_URL,
   },
 };

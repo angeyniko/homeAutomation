@@ -2,7 +2,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import MainView from '../components/MainView.vue';
 import Login from '../components/AppLogin.vue';
-import Profile from '../components/AppProfile.vue';
 import AccessDenied from '../components/AccessDenied.vue';
 import store from '@/store';
 import logger from '../store/modules/logger';
@@ -95,6 +94,13 @@ const routes = [
         meta: { requiresAuth: true, requiredLevel: 1, title: 'Сообщения' },
       },
       {
+        // Профиль: своя учётная запись, объект (dID), подключение — каждому вошедшему (пункт меню виден всем)
+        path: 'profile',
+        name: 'AppProfile',
+        component: () => import('@/components/AppProfile.vue'),
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Профиль' },
+      },
+      {
         path: 'preferences',
         name: 'AppSettings',
         component: () => import('@/components/AppSettings.vue'),
@@ -112,12 +118,6 @@ const routes = [
     name: 'Login',
     component: Login,
     meta: { public: true },
-  },
-  {
-    path: '/profile',
-    name: 'AppProfile',
-    component: Profile,
-    meta: { requiresAuth: true, requiredLevel: 2 },
   },
   {
     path: '/access-denied',

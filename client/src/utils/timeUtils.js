@@ -134,6 +134,26 @@ export function formatDate(dateString) {
     : `${p.day}:${p.month}:${p.year.slice(-2)}`;
 }
 
+/** Дата и время по Москве: "DD.MM.YYYY HH:MM"; '—' для пустого или невалидного значения. */
+export function formatDateTime(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const ts = toTimestamp(value);
+  if (Number.isNaN(ts)) return '—';
+  const p = mskParts(ts);
+  return `${p.day}.${p.month}.${p.year} ${p.hour}:${p.minute}`;
+}
+
+/** Длительность: "45 с", "12 мин", "2 ч 05 мин", "3 д 4 ч". Отрицательное — как 0. */
+export function formatDuration(ms) {
+  const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  if (s < 60) return `${s} с`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} мин`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} ч ${String(m % 60).padStart(2, '0')} мин`;
+  return `${Math.floor(h / 24)} д ${h % 24} ч`;
+}
+
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]

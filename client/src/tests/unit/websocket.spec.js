@@ -64,6 +64,31 @@ describe('🧩 Vuex WebSocket Module — Интеграционные тесты
     expect(result.url).toMatch(/^ws:\/\/localhost:1234/)
   })
 
+  test('connectedAt: время открытия соединения; при обрыве сбрасывается', async () => {
+    const before = Date.now()
+    await establishConnection(store)
+    expect(store.getters['websocket/connectedAt']).toBeGreaterThanOrEqual(before)
+    store.commit('websocket/SET_CONNECTED', false)
+    expect(store.getters['websocket/connectedAt']).toBeNull()
+  })
+
+  test('send: auth/profile ждёт ответ profile, ошибка — profileError', async () => {
+    await establishConnection(store)
+    const ok = store.dispatch('websocket/send', { type: 'auth', request: 'profile', payload: {} })
+    await flushPromises()
+    await store.dispatch('websocket/handleMessage', {
+      data: JSON.stringify({ type: 'response', request: 'profile', name: '', payload: { profile: { username: 'u' } } })
+    })
+    await expect(ok).resolves.toMatchObject({ payload: { profile: { username: 'u' } } })
+
+    const bad = store.dispatch('websocket/send', { type: 'auth', request: 'profile', payload: {} })
+    await flushPromises()
+    await store.dispatch('websocket/handleMessage', {
+      data: JSON.stringify({ type: 'response', request: 'profileError', name: '', payload: { code: 'NO_USER', message: 'нет' } })
+    })
+    await expect(bad).rejects.toMatchObject({ code: 'NO_USER' })
+  })
+
   test('send: auth/login отправляется и ждёт loginSuccess', async () => {
     await establishConnection(store)
     const sock = store.state.websocket.socket

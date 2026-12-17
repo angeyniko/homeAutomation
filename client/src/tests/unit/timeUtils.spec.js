@@ -180,3 +180,20 @@ describe('timeUtils', () => {
     });
   });
 });
+
+describe('formatDateTime / formatDuration', () => {
+  const { formatDateTime, formatDuration } = require('@/utils/timeUtils');
+  test('formatDateTime: МСК, пустое и невалидное — прочерк', () => {
+    expect(formatDateTime('2026-12-17T08:30:00Z')).toBe('17.12.2026 11:30');
+    expect(formatDateTime(Date.UTC(2026, 0, 5, 21, 7))).toBe('06.01.2026 00:07');
+    expect(formatDateTime(null)).toBe('—');
+    expect(formatDateTime('мусор')).toBe('—');
+  });
+  test('formatDuration', () => {
+    expect(formatDuration(45000)).toBe('45 с');
+    expect(formatDuration(12 * 60000 + 5000)).toBe('12 мин');
+    expect(formatDuration((2 * 60 + 5) * 60000)).toBe('2 ч 05 мин');
+    expect(formatDuration((3 * 24 + 4) * 3600000)).toBe('3 д 4 ч');
+    expect(formatDuration(-5)).toBe('0 с');
+  });
+});

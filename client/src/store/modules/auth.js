@@ -171,6 +171,14 @@ export default {
       }
     },
 
+    // ── Профиль текущей учётной записи (имя, email, объект, Telegram, последний вход) ──
+    async fetchProfile({ dispatch }) {
+      const response = await dispatch('websocket/send', {
+        type: 'auth', request: 'profile', name: '', payload: {},
+      }, { root: true });
+      return response?.payload?.profile || null;
+    },
+
     // ── Продление JWT ───────────────────────────────────────────────
     async refresh({ commit, dispatch, state }) {
       if (!state.token) return null;
