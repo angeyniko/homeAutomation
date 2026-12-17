@@ -4,6 +4,9 @@
 //   info, production   — ошибки и информационные сообщения (по умолчанию);
 //   dev                — всё, включая отладочные сообщения;
 //   none               — ничего (для тестов, задаётся в tests/setup.js).
+// Отдельный канал видео: dev_video — отладка только видеосервиса (событие камеры → ffmpeg →
+// клип на диске → Telegram), строки с префиксом [VIDEO]; прочие службы остаются на уровне info.
+// Канал добавляется к уровню через запятую (LOG_LEVEL=error,dev_video); dev включает его тоже.
 // Каждый уровень включает все более важные, поэтому вне тестов ошибки пишутся всегда.
 // Функции принимают несколько аргументов: строки выводятся как есть,
 // Error — своим message, остальные значения — через util.inspect в одну строку.
@@ -24,14 +27,18 @@ const LEVELS = {
 let logInfo = true;
 let logDev = false;
 let logError = true;
+let logVideo = false;
 
 // Читает LOG_LEVEL в момент вызова; неизвестное значение работает как 'info'
 function initLogging() {
-  const level = String(process.env.LOG_LEVEL || 'info').trim().toLowerCase();
+  const parts = String(process.env.LOG_LEVEL || 'info').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+  const video = parts.includes('dev_video');
+  const level = parts.find((p) => p !== 'dev_video') || 'info';
   const flags = LEVELS[level] || LEVELS.info;
   logError = flags.error;
   logInfo = flags.info;
   logDev = flags.dev;
+  logVideo = level !== 'none' && (video || flags.dev);
 }
 
 function format(args) {
@@ -52,6 +59,11 @@ function logDevMessage(...args) {
   if (logDev) console.log(`[DEV] ${format(args)}`);
 }
 
+// Отладка видеосервиса: LOG_LEVEL=dev_video (или dev)
+function logVideoMessage(...args) {
+  if (logVideo) console.log(`[VIDEO] ${format(args)}`);
+}
+
 function logErrorMessage(...args) {
   if (logError) console.error(`[ERROR] ${format(args)}`);
 }
@@ -69,7 +81,9 @@ module.exports = {
   logInfo: () => logInfo,
   logDev: () => logDev,
   logError: () => logError,
+  logVideo: () => logVideo,
   logInfoMessage,
+  logVideoMessage,
   logDevMessage,
   logErrorMessage,
   initLogging,

@@ -1,4 +1,4 @@
-LOG_LEVEL=info                     # error | info (по умолчанию, = production) | dev — только для отладки: пишет каждое сообщение и запрос Modbus
+LOG_LEVEL=info                     # error | info (по умолчанию, = production) | dev — только для отладки: пишет каждое сообщение и запрос Modbus | dev_video — отладка только видео (событие камеры → клип → Telegram); можно вместе: error,dev_video
 NODERED_ENABLED=true
 MODBUS_ENABLED=true
 

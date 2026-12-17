@@ -272,7 +272,7 @@ mosquitto_pub -h 127.0.0.1 -u nodered -P 'пароль' -t test/hello -m 1     #
    | `DEFAULT_USER_NAME`, `DEFAULT_USER_PASSWORD` | свои, пароль не короче 8 символов | первый пользователь создаётся из них, если пользователей ещё нет |
    | `DEFAULT_USER_DID`, `DEFAULT_USER_SOURCE` | `dID` объекта (раздел 0) | объект первого пользователя |
    | `DEFAULT_USER_LEVEL` | `3` | первый пользователь — администратор объекта (редактор устройств, пользователи) |
-   | `LOG_LEVEL` | `info` | `dev` — только для отладки |
+   | `LOG_LEVEL` | `info` | `dev` — только для отладки; `dev_video` — отладка только видео (docs/camera-setup.md, раздел 6) |
    | `NODERED_ENABLED`, `WSR_PORT_IN`, `WSR_HOST` | `true`, `9200`, `127.0.0.1` | канал Node-RED |
    | `WSD_PORT_IN` | `9202` | канал приложения |
    | `TRUST_PROXY` | `true`, если приложение открывают через nginx (раздел 8) | реальный адрес клиента для ограничения попыток входа |

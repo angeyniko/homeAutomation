@@ -31,6 +31,11 @@
 //   CLIP_KEEP_DAYS              — срок хранения клипов, дней (по умолчанию 7, 0 — без ограничения по сроку)
 //   CLIP_KEEP_MAX_MB            — общий лимит хранилища клипов, МБ (0 — без лимита); при превышении удаляются самые старые
 //   CLIP_KEEP_SWEEP_MIN         — как часто чистить хранилище, минут (по умолчанию 60)
+//
+// Отладка: LOG_LEVEL=dev_video — в лог идут только строки [VIDEO] этого сервиса по этапам:
+// приём → решение → ffmpeg (запуск/завершение) → клип (размер) → получатели → Telegram (по чатам) →
+// хранилище → итог. У каждого события свой номер <камера>#<n>, по нему строки одного события
+// находятся grep'ом: journalctl -u myhome | grep 'cam01#12'.
 'use strict';
 
 const { spawn: nodeSpawn } = require('child_process');
@@ -48,6 +53,9 @@ const TAG = '[motionClipService]';
 const HEAD_BYTES = 64 * 1024;       // событие — в начале тела; картинку из multipart читать не нужно
 const TELEGRAM_LIMIT_MB = 49;       // Bot API: файл до 50 МБ
 const KILL_GRACE_MS = 30000;        // запас на подключение к RTSP сверх длины клипа
+
+const mb = (bytes) => `${(bytes / 1048576).toFixed(2)} МБ`;
+const vlog = (id, msg) => logger.logVideoMessage(`${TAG} ${id}: ${msg}`);
 
 const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -126,6 +134,7 @@ function createMotionClipService({
   const running = new Set();     // активные процессы ffmpeg (для stop)
   const pending = new Set();     // активные задачи (для whenIdle)
   let sweepTimer = null;
+  let seq = 0;                   // номер события для строк [VIDEO]
   const stats = {
     clipsKept: 0, clipsExpired: 0,
     events: 0, ignored: 0, started: 0, clipsSent: 0, clipsFailed: 0,
@@ -196,9 +205,9 @@ function createMotionClipService({
     return { bin: video.ffmpegPath || 'ffmpeg', args };
   }
 
-  function record(camera, file) {
+  function record(camera, file, id = camera.id) {
     const { bin, args } = buildArgs(camera, file);
-    logger.logDevMessage(`${TAG} - ${bin} ${args.map(maskUrl).join(' ')}`);
+    vlog(id, `запрос видео: ${bin} ${args.map(maskUrl).join(' ')}`);
     return new Promise((resolve, reject) => {
       let child;
       try {
@@ -207,11 +216,16 @@ function createMotionClipService({
         return reject(e);
       }
       running.add(child);
+      vlog(id, `ffmpeg запущен, pid ${child.pid ?? '?'}, ждём ${config.seconds} с (+${KILL_GRACE_MS / 1000} с запас)`);
       let errText = '';
+      let timedOut = false;
       child.stderr.on('data', (d) => { errText = (errText + d).slice(-2000); });
       child.stderr.on('error', () => {});
-      const killer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* уже завершён */ } },
-        config.seconds * 1000 + KILL_GRACE_MS);
+      const killer = setTimeout(() => {
+        vlog(id, `ffmpeg не завершился за ${config.seconds + KILL_GRACE_MS / 1000} с — принудительная остановка (камера недоступна или поток завис)`);
+        timedOut = true;
+        try { child.kill('SIGKILL'); } catch { /* уже завершён */ }
+      }, config.seconds * 1000 + KILL_GRACE_MS);
       child.on('error', (e) => {
         clearTimeout(killer);
         running.delete(child);
@@ -221,27 +235,31 @@ function createMotionClipService({
         clearTimeout(killer);
         running.delete(child);
         if (code === 0) return resolve();
+        vlog(id, `ffmpeg завершился с ошибкой code=${code} signal=${signal || 'none'}`);
+        if (timedOut) return reject(new Error(`ffmpeg: нет видео за ${config.seconds + KILL_GRACE_MS / 1000} с (камера не отвечает), остановлен`));
         reject(new Error(`ffmpeg code=${code} signal=${signal || 'none'}: ${maskUrl(errText).trim()}`));
       });
     });
   }
 
   // ── Отправка клипа ──────────────────────────────────────────────────
-  async function send(camera, file, eventTime) {
+  async function send(camera, file, eventTime, size, id = camera.id) {
     const telegram = getTelegram();
     if (!telegram) {
+      vlog(id, 'Telegram: бот не запущен (TELEGRAM_TOKEN?) — отправки не будет');
       logger.logErrorMessage(`${TAG} - ${camera.id}: Telegram не запущен, клип не отправлен`);
       return 0;
     }
     const users = await getUsers(camera);
+    vlog(id, `получатели: ${users.length ? users.map((u) => u.username).join(', ') : 'нет'} ` +
+      `(чат привязан, оповещения включены, уровень ≥ ${camera.minLevel}, dID ${(camera.dIDs || [camera.dID]).join('/')})`);
     if (!users.length) {
       logger.logInfoMessage(`${TAG} - ${camera.id}: нет подписчиков, клип не отправлен`);
       return 0;
     }
 
-    const { size } = await fsp.stat(file);
-    if (size === 0) throw new Error('ffmpeg создал пустой файл');
     if (size > config.maxMb * 1048576) {
+      vlog(id, `клип ${mb(size)} больше лимита Telegram ${config.maxMb} МБ — вместо видео текстовое предупреждение`);
       logger.logErrorMessage(`${TAG} - ${camera.id}: клип ${(size / 1048576).toFixed(1)} МБ больше лимита Telegram`);
       return telegram.sendToUsers(users, {
         name: camera.dID,
@@ -256,7 +274,11 @@ function createMotionClipService({
     const when = new Date(eventTime).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
     const caption = `🚨 <b>Движение: ${escapeHtml(camera.title)}</b>\n🕒 ${escapeHtml(when)} · <i>${escapeHtml(camera.dID)}</i>`;
     const video = await fsp.readFile(file);
-    return telegram.sendVideoToUsers(users, video, { caption, filename: `${camera.id}.mp4` });
+    vlog(id, `Telegram: отправка ${mb(size)} в ${users.length} чат(ов)`);
+    const started = now();
+    const sent = await telegram.sendVideoToUsers(users, video, { caption, filename: `${camera.id}.mp4`, tag: `${TAG} ${id}` });
+    vlog(id, `Telegram: доставлено ${sent} из ${users.length} за ${now() - started} мс`);
+    return sent;
   }
 
   // ── Хранилище клипов ────────────────────────────────────────────────
@@ -346,31 +368,43 @@ function createMotionClipService({
     run();
   }
 
-  async function processClip(camera, eventTime) {
+  async function processClip(camera, eventTime, id = camera.id) {
     const file = path.join(config.tmpDir, `${camera.id}-${eventTime}-${crypto.randomBytes(3).toString('hex')}.mp4`);
     let recorded = false;
+    let sent = 0;
+    let failed = false;
     try {
-      await record(camera, file);
+      const t0 = now();
+      await record(camera, file, id);
+      const { size } = await fsp.stat(file);
+      vlog(id, `видео получено: ${mb(size)} за ${now() - t0} мс, ${file}`);
+      // ffmpeg иногда завершается с кодом 0, не записав ни кадра (поток без видео, обрыв RTSP)
+      if (size === 0) throw new Error('ffmpeg создал пустой файл');
       recorded = true; // клип записан: сохраняется независимо от результата отправки в Telegram
-      const sent = await send(camera, file, eventTime);
+      sent = await send(camera, file, eventTime, size, id);
       stats.clipsSent += sent;
       logger.logInfoMessage(`${TAG} - ${camera.id}: клип отправлен, чатов ${sent}`);
     } catch (e) {
+      failed = true;
       stats.clipsFailed++;
+      vlog(id, `ошибка: ${e.message}`);
       logger.logErrorMessage(`${TAG} - ${camera.id}: ${e.message}`);
     } finally {
       if (recorded && config.keepDir) {
         await keepClip(camera, file, eventTime)
-          .then((dest) => logger.logDevMessage(`${TAG} - ${camera.id}: клип сохранён ${dest}`))
+          .then((dest) => vlog(id, `сохранено на диск: ${dest}`))
           .catch((e) => logger.logErrorMessage(`${TAG} - ${camera.id}: сохранение клипа: ${e.message}`));
+      } else if (recorded) {
+        vlog(id, 'на диск не сохраняется (CLIP_KEEP_DIR не задан)');
       }
       await fsp.unlink(file).catch(() => {}); // временный файл не остаётся ни при каких исходах
+      vlog(id, `итог: ${failed ? 'ошибка' : `чатов ${sent}`}, всего ${now() - eventTime} мс`);
     }
   }
 
   // ── Оповещение о саботаже (текст, без видео) ────────────────────────
   // Видео здесь бесполезно: объектив закрыт или камера сбита в сторону
-  async function processTamper(camera, type, eventTime) {
+  async function processTamper(camera, type, eventTime, id = camera.id) {
     try {
       const telegram = getTelegram();
       if (!telegram) {
@@ -392,6 +426,7 @@ function createMotionClipService({
         },
       });
       stats.tamperSent += sent;
+      vlog(id, `саботаж: Telegram доставлено ${sent} из ${users.length}`);
       logger.logInfoMessage(`${TAG} - ${camera.id}: оповещение о саботаже (${type}) отправлено, чатов ${sent}`);
     } catch (e) {
       logger.logErrorMessage(`${TAG} - ${camera.id}: оповещение о саботаже: ${e.message}`);
@@ -408,9 +443,26 @@ function createMotionClipService({
   // Возвращает причину: 'started' | 'tamper' | 'disabled' | 'inactive' | 'ignored' | 'unknown-camera' | 'cooldown' | 'busy'
   async function handleEvent(cameraId, event = {}) {
     if (!config?.token) return 'disabled';
+    const id = `${String(cameraId).slice(0, 32)}#${++seq}`;
+    const result = decide(cameraId, event, id);
+    vlog(id, `решение: ${result}${REASONS[result] ? ` — ${REASONS[result]}` : ''}`);
+    return result;
+  }
+
+  const REASONS = {
+    started: 'запись клипа',
+    tamper: 'текстовое оповещение о саботаже',
+    inactive: 'конец события, не реагируем',
+    ignored: 'тип не входит в CAMERA_EVENT_TYPES / CAMERA_TAMPER_TYPES',
+    'unknown-camera': 'нет такой камеры в cameras.json',
+    cooldown: 'клип этой камеры ещё пишется или не прошла пауза',
+    busy: 'достигнут CLIP_MAX_PARALLEL',
+  };
+
+  function decide(cameraId, event, id) {
     stats.events++;
     stats.lastEventAt = now();
-    logger.logDevMessage(`${TAG} - ${cameraId}: событие ${event.type || '—'} / ${event.state || '—'}`);
+    vlog(id, `событие ${event.type || '—'} / ${event.state || '—'}`);
 
     // Камера шлёт и «конец события» (inactive) — реагируем только на начало
     if (event.state && String(event.state).toLowerCase() !== 'active') return 'inactive';
@@ -436,17 +488,22 @@ function createMotionClipService({
       if (t - (lastTamper.get(camera.id) || 0) < config.tamperCooldownSec * 1000) return 'cooldown';
       lastTamper.set(camera.id, t);
       stats.tamperAlerts++;
-      track(processTamper(camera, type, t));
+      track(Promise.resolve().then(() => processTamper(camera, type, t, id))); // после строки «решение»
       return 'tamper';
     }
 
-    if (busy.has(camera.id) || t - (lastStart.get(camera.id) || 0) < config.cooldownSec * 1000) return 'cooldown';
+    if (busy.has(camera.id)) return 'cooldown';
+    const left = config.cooldownSec * 1000 - (t - (lastStart.get(camera.id) || 0));
+    if (left > 0) {
+      vlog(id, `пауза камеры: осталось ${Math.ceil(left / 1000)} с`);
+      return 'cooldown';
+    }
     if (busy.size >= config.maxParallel) return 'busy';
 
     busy.add(camera.id);
     lastStart.set(camera.id, t);
     stats.started++;
-    track(processClip(camera, t).finally(() => busy.delete(camera.id)));
+    track(Promise.resolve().then(() => processClip(camera, t, id)).finally(() => busy.delete(camera.id))); // после строки «решение»
     return 'started';
   }
 
@@ -478,8 +535,10 @@ function readHead(req, max = HEAD_BYTES) {
         size += c.length;
       }
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', () => resolve(Buffer.concat(chunks)));
+    const done = () => resolve(Buffer.concat(chunks)); // повторный resolve ничего не делает
+    req.on('end', done);
+    req.on('error', done);
+    req.on('close', done); // соединение оборвалось без 'end' — не висим
   });
 }
 
@@ -489,12 +548,21 @@ function createCameraEventsRouter(service) {
   router.post('/:token/:cameraId', async (req, res) => {
     if (!service.checkToken(req.params.token)) {
       req.resume();
-      logger.logDevMessage(`${TAG} - отклонён запрос с неверным токеном (${req.ip})`);
+      logger.logVideoMessage(`${TAG} - отклонён запрос с неверным токеном от ${req.ip} (камера «${String(req.params.cameraId).slice(0, 32)}»)`);
       return res.sendStatus(404);
     }
     const head = await readHead(req);
     res.sendStatus(200); // камера не ждёт запись клипа
-    service.handleEvent(req.params.cameraId, parseCameraEvent(head))
+    const event = parseCameraEvent(head);
+    logger.logVideoMessage(
+      `${TAG} - получено событие: камера «${String(req.params.cameraId).slice(0, 32)}» от ${req.ip}, ` +
+      `${req.headers['content-type'] || 'без content-type'}, ${req.headers['content-length'] ?? head.length} байт → ` +
+      `${event.type || 'тип не найден'} / ${event.state || '—'}`
+    );
+    if (!event.type && logger.logVideo()) {
+      logger.logVideoMessage(`${TAG} - начало тела: ${JSON.stringify(head.subarray(0, 300).toString('latin1'))}`);
+    }
+    service.handleEvent(req.params.cameraId, event)
       .catch((e) => logger.logErrorMessage(`${TAG} - handleEvent: ${e.message}`));
   });
   return router;

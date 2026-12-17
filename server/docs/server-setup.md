@@ -84,6 +84,8 @@ CLIP_TMP_DIR=./tmp/motion-clips  # не совпадает с VIDEO_TMP_DIR
 
 После правки `.env` перезапустите сервер.
 
+Отладка цепочки «событие → клип → диск → Telegram»: `LOG_LEVEL=dev_video` пишет по каждому этапу строку `[VIDEO]` (только видеосервис). Как читать эти строки — [camera-setup.md](camera-setup.md), раздел 6.
+
 ## 3. `cameras.json` (`$DATA_DIR/cameras.json`)
 
 ```json

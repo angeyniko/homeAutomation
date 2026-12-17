@@ -56,6 +56,24 @@ describe('logger: уровни LOG_LEVEL', () => {
     expect(res.lines).toEqual(lines);
   });
 
+  test.each([
+    ['dev_video', true, false, true],
+    ['error,dev_video', true, false, false],
+    ['dev', true, true, true],
+    ['info', false, false, true],
+    ['none,dev_video', false, false, false],
+  ])('видео-канал %s: video=%s dev=%s info=%s', (level, video, dev, info) => {
+    process.env.LOG_LEVEL = level;
+    logger.initLogging();
+    logger.logVideoMessage('v');
+    logger.logDevMessage('d');
+    logger.logInfoMessage('i');
+    const lines = out.mock.calls.map((c) => c[0]);
+    expect(lines.includes('[VIDEO] v')).toBe(video);
+    expect(lines.includes('[DEV] d')).toBe(dev);
+    expect(lines.includes('i')).toBe(info);
+  });
+
   test('ошибки пишутся и на уровне info (по умолчанию)', () => {
     delete process.env.LOG_LEVEL;
     logger.initLogging();

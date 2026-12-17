@@ -610,10 +610,14 @@ function createTelegramService({
     return sent;
   }
   // Видеоклип: один чат получает его один раз; со звуком — это тревога
-  async function sendVideoToUsers(users, video, { caption = '', filename = 'clip.mp4' } = {}) {
+  // tag — префикс строк [VIDEO] (LOG_LEVEL=dev_video): результат и время по каждому чату
+  async function sendVideoToUsers(users, video, { caption = '', filename = 'clip.mp4', tag = '[telegramService]' } = {}) {
     let sent = 0;
     for (const user of uniqueChats(users)) {
-      if (await deliver(user, (chatId) => bot.sendVideo(chatId, video, { caption, filename }))) sent++;
+      const t0 = Date.now();
+      const ok = await deliver(user, (chatId) => bot.sendVideo(chatId, video, { caption, filename }));
+      logger.logVideoMessage(`${tag}: Telegram ${user.username}: ${ok ? 'доставлено' : 'НЕ доставлено (причина — строкой выше)'}, ${Date.now() - t0} мс`);
+      if (ok) sent++;
       await sleep(40);
     }
     return sent;

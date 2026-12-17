@@ -110,7 +110,7 @@ class TelegramBot {
 
     // Видео из памяти (Buffer MP4). Воспроизведение в чате требует H.264.
   sendVideo(chatId, video, { caption = '', filename = 'clip.mp4', ...extra } = {}) {
-    logger.logDevMessage(`[TelegramBot] - sendVideo: чат ${chatId}, ${filename}, ${video.length} байт`);
+    logger.logVideoMessage(`[TelegramBot] - sendVideo: чат ${chatId}, ${filename}, ${video.length} байт`);
     const form = new FormData();
     form.append('chat_id', String(chatId));
     if (caption) {
