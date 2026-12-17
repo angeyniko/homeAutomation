@@ -1,10 +1,17 @@
 // serverApp/scripts/authAdmin.js
 'use strict';
 
-require('dotenv').config({ path: './conf.env', quiet: true });
-
-const path = require('path');
-process.chdir(path.join(__dirname, '..')); // работаем из корня serverApp
+// conf.env ищется в текущей папке, затем в папке сервера; найденная папка становится текущей
+// (относительные USERS_FILE / AUTH_KEY_FILE считаются от неё) — services/envLoader.js
+const env = require('../services/envLoader.js').loadEnv();
+if (!env.file) {
+  console.error(
+    `Нет conf.env ни в ${process.cwd()}, ни в папке сервера ${require('../services/envLoader.js').APP_DIR}.\n` +
+    'Без него неизвестно, где лежат пользователи (USERS_FILE) и ключ (AUTH_KEY_FILE).\n' +
+    'Создайте: cd <папка сервера> && cp conf_example conf.env && chmod 600 conf.env (INSTALL.md, раздел 6)'
+  );
+  process.exit(78);
+}
 
 const userStore = require('../services/userStore');
 

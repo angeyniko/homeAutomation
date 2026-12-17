@@ -96,7 +96,7 @@ const SIZE_RE = /^\d{2,4}x\d{2,4}$/;
 
 function camerasFilePath(env = process.env) {
   const path = require('path');
-  return env.VIDEO_CAMERAS_FILE || path.join(env.DATA_DIR || '.configData', 'cameras.json');
+  return env.VIDEO_CAMERAS_FILE || path.join(require('./envLoader.js').dataDir(env), 'cameras.json');
 }
 
 // Содержимое cameras.json при первом запуске: камера из VIDEO_RTSP_URL (dID — VIDEO_DID или

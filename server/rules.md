@@ -12,6 +12,12 @@
 - Комментарии на русском и по делу: шапка модуля (назначение, формат данных) и неочевидные решения. Закомментированный код не оставлять.
 - jQuery, DOM API и браузерные объекты не использовать.
 
+## Настройки (conf.env)
+- `conf.env` читает **только** `services/envLoader.js` (`loadEnv()`; его вызывают `logger.js` и `authConfig.js`). Другие вызовы `dotenv.config` не добавлять. Поиск: текущая папка, затем папка сервера; найденная становится текущей, поэтому относительные пути из `conf.env` считаются от неё.
+- Каталог конфигураций — только через `envLoader.dataDir()` (не задан → `.configData`); прямое `process.env.DATA_DIR` не использовать.
+- Без `conf.env` сервер не запускается (`services/startupCheck.js`, код 78). Новая обязательная настройка или файл — проверка туда же, с командами для исправления.
+- Асинхронные функции, которые запускаются таймером или «в фоне» (`setInterval`, вызов без `await`), всегда с `.catch(e => logger.logErrorMessage(...))`: ошибка должна попасть в журнал, а не в `unhandledRejection`.
+
 ## Логирование
 - Логирование сервера — через `services/logger.js`: `logInfoMessage`, `logDevMessage`, `logErrorMessage` (исключение — `console.*` пользователя, см. ниже). Формат: `[Модуль] - функция - сообщение`. Функции принимают несколько аргументов (объекты выводятся через `util.inspect`).
 - Уровень `LOG_LEVEL`: `error` — только ошибки; `info` (по умолчанию) и `production` — ошибки и info; `dev` — всё; `none` — ничего (только для тестов). Канал `dev_video` (`logger.logVideoMessage`, префикс `[VIDEO]`) — отладка только видеосервиса, добавляется к уровню через запятую (`LOG_LEVEL=dev_video` = info + видео); `dev` включает его тоже. Строки видеосервиса по событию камеры пишутся только в этот канал, с номером события `<камера>#<n>`. Каждый уровень включает более важные, поэтому ошибки вне тестов пишутся всегда.
@@ -20,7 +26,7 @@
 
 ## Структура проекта
 - `serverapp.js` — точка входа: Express, WS-серверы, маршрутизация сообщений. Бизнес-логики не содержит.
-- `services/` — бизнес-логика: `auth`, `authConfig`, `userStore`, `notifyConfig`, `notifyService`, `telegramService`, `videoConfig`, `videoStreamService` (одна камера), `videoHub` (камеры, подписки, доставка), `notificationRules` (условия, окно контроля — чистые функции), `notificationStore` (файлы уведомлений и кадры), `notificationService` (проверка условий и рассылка событий), `commandGateway` (единый механизм команд изменения: приложение и Telegram-бот), `scenarioStore` (сценарии: схема и файл), `scenarioService` (правка сценариев, доставка в Vue и NodeRED), `objectView` (комнаты и параметры объекта для текстовых интерфейсов), `telegramCommands` (команды бота /info, /set, /alarm, /photo, /object), `messageHandlers`, `messageStore`, `configStore`, `validate`, `logger`, `modbusTCPBridge`, `modbusRTUBridge`.
+- `services/` — бизнес-логика: `auth`, `authConfig`, `userStore`, `notifyConfig`, `notifyService`, `telegramService`, `videoConfig`, `videoStreamService` (одна камера), `videoHub` (камеры, подписки, доставка), `notificationRules` (условия, окно контроля — чистые функции), `notificationStore` (файлы уведомлений и кадры), `notificationService` (проверка условий и рассылка событий), `commandGateway` (единый механизм команд изменения: приложение и Telegram-бот), `scenarioStore` (сценарии: схема и файл), `scenarioService` (правка сценариев, доставка в Vue и NodeRED), `objectView` (комнаты и параметры объекта для текстовых интерфейсов), `telegramCommands` (команды бота /info, /set, /alarm, /photo, /object), `messageHandlers`, `messageStore`, `configStore`, `validate`, `logger`, `modbusTCPBridge`, `modbusRTUBridge`, `envLoader` (единственная загрузка `conf.env`, `dataDir()`), `startupCheck` (проверка настройки до загрузки модулей: критичная ошибка — сообщение `[startup] ✖` с командами и выход с кодом 78; новая обязательная настройка или файл — добавляйте проверку сюда).
 - `classes/` — классы: `wsManager`, `modBusTCPManager`, `telegramBot`.
 - `scripts/` — CLI администрирования (`authAdmin.js`).
 - `tools/` — инструменты разработчика, не загружаются сервером: `modbusSlaveEmulator.js` (эмулятор Modbus TCP-устройства), `modbusDiag.js` (чтение всех тегов карты с устройства), `modbusRtuCheck.js` + `ptyPair.py` (проверка Modbus RTU на виртуальных портах), `videoLoadTest.js` + `fakeFfmpeg.js` (нагрузочная проверка видео без камер).

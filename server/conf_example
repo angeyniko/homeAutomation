@@ -50,11 +50,12 @@ DEFAULT_USER_DID='poddy_base'
 DEFAULT_USER_LEVEL=1
 DEFAULT_USER_SOURCE='PoddyBase'
 
-DATA_DIR='./.configData'             # папка конфигураций: <dID>.json, modbusMap.json, cameras.json
+DATA_DIR='./.configData'             # папка конфигураций: <dID>.json, modbusMap.json, cameras.json. Не задан — ./.configData; пустое значение — сервер не запустится
+# Относительные пути в этом файле считаются от папки, где лежит conf.env (сервер переходит в неё при запуске).
 
 # ── Modbus TCP (Ethernet, services/modbusTCPBridge.js) — инструкция: docs/modbus-tcp.md ──
 # Включение — MODBUS_ENABLED в начале файла. Карта тегов: $DATA_DIR/modbusMap.json
-# (образец — modbusMap.json в корне проекта).
+# (образец — modbusMap.json в папке сервера; если карты нет, при первом запуске копируется автоматически).
 MODBUS_DID=igumen                    # dID пользователя, в чей конфиг пишутся значения (если не задан в карте)
 MODBUS_DEVICE=pr205                  # id устройства из MODBUS_DEVICES для тегов карты без "deviceId"
 MODBUS_DEVICES='[{

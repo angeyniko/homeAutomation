@@ -405,8 +405,23 @@ function init({ broadcast, targets } = {}) {
   broadcastFn = broadcast;
   broadcastTargets = targets;
 
-  const dataDir = process.env.DATA_DIR || '.configData';
-  const file = path.resolve(dataDir, 'modbusMap.json');
+  const { dataDir, APP_DIR } = require('./envLoader.js');
+  const file = path.resolve(dataDir(), 'modbusMap.json');
+  // Первый запуск с MODBUS_ENABLED=true: карты ещё нет — копируем образец из папки сервера
+  // (карта ПР205; адреса и dID нужно проверить под своё устройство — docs/modbus-tcp.md, раздел 3)
+  const sample = path.join(APP_DIR, 'modbusMap.json');
+  if (!fs.existsSync(file) && fs.existsSync(sample)) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.copyFileSync(sample, file, fs.constants.COPYFILE_EXCL);
+      logger.logInfoMessage(
+        `[modbusBridge] - карты тегов не было: создана из образца ${sample} → ${file}. ` +
+        'Это карта ПР205 — проверьте адреса регистров и dID под своё устройство (docs/modbus-tcp.md, раздел 3)'
+      );
+    } catch (e) {
+      logger.logErrorMessage(`[modbusBridge] - не удалось скопировать образец карты ${sample} → ${file}: ${e.message}`);
+    }
+  }
   logger.logInfoMessage(`[modbusBridge] - читаем карту тегов: ${file}`);
 
   let map;

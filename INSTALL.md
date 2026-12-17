@@ -276,7 +276,7 @@ mosquitto_pub -h 127.0.0.1 -u nodered -P 'пароль' -t test/hello -m 1     #
    | `NODERED_ENABLED`, `WSR_PORT_IN`, `WSR_HOST` | `true`, `9200`, `127.0.0.1` | канал Node-RED |
    | `WSD_PORT_IN` | `9202` | канал приложения |
    | `TRUST_PROXY` | `true`, если приложение открывают через nginx (раздел 8) | реальный адрес клиента для ограничения попыток входа |
-   | `MODBUS_ENABLED`, `MODBUS_RTU_ENABLED` | `false`, если нет Modbus | [docs/modbus-tcp.md](server/docs/modbus-tcp.md), [docs/modbus-rtu.md](server/docs/modbus-rtu.md) |
+   | `MODBUS_ENABLED`, `MODBUS_RTU_ENABLED` | `false`, если нет Modbus | [docs/modbus-tcp.md](server/docs/modbus-tcp.md), [docs/modbus-rtu.md](server/docs/modbus-rtu.md). Modbus TCP: карта тегов `.configData/modbusMap.json` при первом запуске копируется из образца (ПР205) — проверьте адреса и `dID` под своё устройство (modbus-tcp.md, раздел 3) |
    | `VIDEO_ENABLED`, `VIDEO_MOCK_CAMERAS` | `false` / `0`, если нет камер | [docs/cameras.md](server/docs/cameras.md) |
    | `TELEGRAM_ENABLED` | `false`, пока бот не настроен | [docs/telegram.md](server/docs/telegram.md) |
    | `CAMERA_EVENT_TOKEN` | `openssl rand -hex 16`; пусто — клипы по движению выключены | видео по событию камеры — ниже, «Камеры: клип по движению» |
@@ -285,6 +285,14 @@ mosquitto_pub -h 127.0.0.1 -u nodered -P 'пароль' -t test/hello -m 1     #
    сервера, то есть на `/serve`. `conf.env`, `data/`, `.configData/` в git не попадают, `git pull` их не трогает.
 3. Пробный запуск: `node serverapp.js` → в журнале `MyHome Server is running on port 3010`,
    `userStore готов: пользователей 1`; `Ctrl+C`.
+
+   Перед запуском сервер проверяет настройку. `conf.env` ищется в текущей папке, затем в папке сервера; сервер
+   переходит в папку, где он найден, и относительные пути из `conf.env` (`DATA_DIR`, `USERS_FILE`) считаются от неё —
+   `node /serve/homeAutomation/server/serverapp.js` из любой папки работает так же, как из папки сервера.
+   Строки `[startup] ✖` — сервер не запущен (код выхода 78): нет `conf.env`, пустой `DATA_DIR`, есть
+   `data/users.enc` без `data/auth.key`, нет прав на `data/`.
+   Строки `[startup] ⚠` — сервер работает, но что-то включено без настройки. Под каждой строкой — команды,
+   которые нужно выполнить; после исправления запустите снова.
 4. Сервис (из каталога сервера, от администратора):
    ```sh
    exit                                          # из оболочки myhome
@@ -571,6 +579,8 @@ sudo tar -czf /serve/backup-$(date +%F).tgz --exclude=node_modules -C /serve \
 | Сервис не запускается после перезагрузки, `Dependency failed` | `journalctl -b -u <сервис>`, `findmnt /serve` | диск `/serve` не смонтировался |
 | Приложение: белый экран или 404 | `sudo nginx -t`, `ls /serve/client/index.html` | не скопирована сборка, ошибка в `alias` |
 | Приложение: «нет связи с сервером» | консоль браузера (F12), `ss -ltnp \| grep 9202` | `VUE_APP_EXP`/`VUE_APP_PORT` при сборке не тот адрес; файрвол; на HTTPS — нет блока 9443 |
+| Сервер не запускается, в журнале `[startup] ✖` | `journalctl -u myhome-server -n 40` | ошибка настройки; команды для исправления — в тех же строках ([systemd.md, раздел 10](server/docs/systemd.md#10-если-сервис-не-запускается)) |
+| Сервер работает, но вход невозможен: `ошибка userStore` | `journalctl -u myhome-server \| grep userStore` | `users.enc` и `auth.key` из разных копий; ключ потерян |
 | Все выходят из приложения после перезапуска сервера | `conf.env` | пустой `JWT_SECRET` |
 | Node-RED: «MQTT вход» не подключён | `/var/log/mosquitto/mosquitto.log` | `not authorised` — логин/пароль в `settings.js` |
 | Node-RED: «Разбор конфигурации» жёлтый/красный | статус узла, панель отладки, приложение → «Устройства» | ошибка в `devices.json`; работает рабочая копия |

@@ -3,6 +3,10 @@
 // Бизнес-логики не содержит: она в services/ и classes/. Протокол — rules.md.
 'use strict';
 
+// Настройка (conf.env, ключ пользователей, права) — до загрузки модулей: они читают conf.env и создают файлы.
+// Критичная ошибка — понятное сообщение с командами и выход с кодом 78 (systemd не перезапускает).
+require('./services/startupCheck.js').run();
+
 const express = require('express');
 const http = require('http');
 const cors = require('cors');

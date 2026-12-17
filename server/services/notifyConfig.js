@@ -42,10 +42,10 @@ module.exports = {
   TELEGRAM_DIALOG_TTL_MS: int(env.TELEGRAM_DIALOG_TTL_MS, 10 * 60 * 1000),   // сколько ждать ответа в диалоге
   // Блокировки чатов (переживают перезапуск сервера)
   TELEGRAM_BLOCKS_FILE: env.TELEGRAM_BLOCKS_FILE
-    || require('path').join(env.DATA_DIR || '.configData', 'telegram_blocks.json'),
+    || require('path').join(require('./envLoader.js').dataDir(env), 'telegram_blocks.json'),
   // Выбранный в чате объект (/object): { chatId: dID }
   TELEGRAM_CHATS_FILE: env.TELEGRAM_CHATS_FILE
-    || require('path').join(env.DATA_DIR || '.configData', 'telegram_chats.json'),
+    || require('path').join(require('./envLoader.js').dataDir(env), 'telegram_chats.json'),
 
   NOTIFY_DEDUP_TTL_MS: int(env.NOTIFY_DEDUP_TTL_MS, 30 * 1000),
   NOTIFY_HISTORY_SIZE: int(env.NOTIFY_HISTORY_SIZE, 50),
@@ -57,5 +57,5 @@ module.exports = {
   NOTIFICATION_MAX_ITEMS: int(env.NOTIFICATION_MAX_ITEMS, 200),          // уведомлений на один dID
   // Кадры камер активных уведомлений: <каталог>/<dID>/<eventId>_<cameraId>.jpg
   NOTIFICATION_MEDIA_DIR: env.NOTIFICATION_MEDIA_DIR
-    || require('path').join(env.DATA_DIR || '.configData', 'notification_media'),
+    || require('path').join(require('./envLoader.js').dataDir(env), 'notification_media'),
 };

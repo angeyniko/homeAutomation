@@ -1,18 +1,19 @@
 // services/authConfig.js
-// Единая точка: загрузка conf.env, константы авторизации, таблица прав, проверка dID.
-// ВАЖНО: этот модуль первым вызывает dotenv.config(), поэтому любой модуль,
-// который делает require('./authConfig') до чтения process.env, получает уже
-// загруженные переменные (раньше userStore читал env ДО dotenv.config()).
+// Константы авторизации, таблица прав, проверка dID.
+// conf.env загружает envLoader (единственное место; поиск в текущей папке, затем в папке сервера):
+// любой модуль, который делает require('./authConfig') до чтения process.env, получает уже
+// загруженные переменные.
 'use strict';
 
-require('dotenv').config({ path: './conf.env', quiet: true });
+const envState = require('./envLoader.js').loadEnv(); // единственная загрузка conf.env
 const crypto = require('crypto');
 
 // Переменные, которые задал терминал (export в ~/.zshrc и т. п.) поверх conf.env:
 // dotenv такие не перезаписывает, и правка conf.env не действует. Только имена — значения могут быть секретами.
 const ENV_OVERRIDES = (() => {
   try {
-    const parsed = require('dotenv').parse(require('fs').readFileSync('./conf.env'));
+    if (!envState.file) return [];
+    const parsed = require('dotenv').parse(require('fs').readFileSync(envState.file));
     return Object.keys(parsed).filter((k) => process.env[k] !== parsed[k]);
   } catch {
     return [];

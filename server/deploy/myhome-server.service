@@ -32,6 +32,9 @@ ExecStart=@@NODE@@ --max-old-space-size=@@MAX_OLD_SPACE_MB@@ @@APP_DIR@@/servera
 
 Restart=always
 RestartSec=5
+# Код 78 — ошибка настройки (services/startupCheck.js: нет conf.env, нет ключа пользователей, нет прав):
+# перезапуск её не исправит, сервис остаётся остановленным; причина — journalctl -u myhome-server -n 40
+RestartPreventExitStatus=78
 
 # Остановка: SIGTERM только главному процессу — сервер сам останавливает ffmpeg и закрывает
 # соединения (до 10 с); оставшиеся процессы группы через TimeoutStopSec получают SIGKILL

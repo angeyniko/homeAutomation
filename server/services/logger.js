@@ -13,8 +13,8 @@
 'use strict';
 
 const util = require('util');
-// Без override: переменные, заданные снаружи (systemd, docker), важнее conf.env
-require('dotenv').config({ path: './conf.env', quiet: true });
+// conf.env читается в одном месте — envLoader (переменные снаружи важнее conf.env)
+require('./envLoader.js').loadEnv();
 
 const LEVELS = {
   none: { error: false, info: false, dev: false },

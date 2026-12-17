@@ -3,14 +3,12 @@
 
 const fs = require('fs').promises; // Используем асинхронные методы
 const path = require('path');
-const dotenv = require('dotenv');
-dotenv.config({ path: './conf.env', quiet: true });
-const dataDir = process.env.DATA_DIR;
-const cfg = require('./authConfig');
+const cfg = require('./authConfig'); // загружает conf.env (envLoader)
+const dataDir = require('./envLoader.js').dataDir();
 const logger = require('./logger.js');
 logger.initLogging();
 
-logger.logDevMessage(`[ConfigStore] - ДИАГ: process.env.DATA_DIR="${process.env.DATA_DIR}" → dataDir="${dataDir}"`);
+logger.logDevMessage(`[ConfigStore] - каталог конфигураций: ${path.resolve(dataDir)}`);
 // Объявляем кэш файлов
 const fileCache = new Map();
 

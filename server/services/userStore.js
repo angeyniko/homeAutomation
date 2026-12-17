@@ -16,6 +16,7 @@
 
 const cfg = require('./authConfig');
 const fs = require('fs').promises;
+const fsSync = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const passwords = require('./passwordHasher'); // bcryptjs в отдельном потоке
@@ -72,6 +73,11 @@ async function loadOrCreateKey() {
     masterKey = k;
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
+    // Пользователи уже есть — новый ключ сделал бы их нерасшифровываемыми навсегда
+    if (fsSync.existsSync(USERS_FILE)) {
+      throw new Error(`нет ключа ${KEY_FILE}, а файл пользователей ${USERS_FILE} есть — восстановите ключ из резервной копии ` +
+        `(INSTALL.md, раздел 12) или переименуйте ${USERS_FILE}, чтобы начать с пользователя по умолчанию`);
+    }
     masterKey = crypto.randomBytes(32);
     await fs.writeFile(KEY_FILE, masterKey.toString('hex'), { mode: 0o600 });
     logger.logInfoMessage(`[userStore] - сгенерирован новый ключ ${KEY_FILE}`);
@@ -96,9 +102,15 @@ async function writeEncrypted(data) {
 async function readEncrypted() {
   const key = await loadOrCreateKey();
   const raw = await fs.readFile(USERS_FILE);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
-  decipher.setAuthTag(raw.subarray(12, 28));
-  const plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
+  let plain;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
+  } catch {
+    throw new Error(`${USERS_FILE} не расшифровывается ключом ${env.AUTH_MASTER_KEY ? 'AUTH_MASTER_KEY' : KEY_FILE}: ` +
+      'ключ от другой установки или файл повреждён — верните пару users.enc + auth.key из одной резервной копии (INSTALL.md, раздел 12)');
+  }
   return JSON.parse(plain.toString('utf8'));
 }
 

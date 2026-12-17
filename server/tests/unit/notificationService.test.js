@@ -232,6 +232,32 @@ describe('notificationService: правки из клиента', () => {
     await expect(svc.applyChange('igumen', 'drop', {})).rejects.toMatchObject({ code: 'BAD_ACTION' });
   });
 
+  test('ошибка обхода (listDIDs) — в лог, без unhandledRejection, обход продолжается по таймеру', async () => {
+    jest.useFakeTimers();
+    const logger = require('../../services/logger');
+    const err = jest.spyOn(logger, 'logErrorMessage').mockImplementation(() => {});
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const { svc, store } = setup();
+      store.listDIDs.mockRejectedValue(new Error('диск недоступен'));
+      svc.start();
+      await jest.advanceTimersByTimeAsync(1000);
+      svc.stop();
+      await jest.advanceTimersByTimeAsync(0);
+      jest.useRealTimers();
+      await new Promise((r) => setImmediate(r)); // unhandledRejection приходит после микрозадач
+      expect(unhandled).not.toHaveBeenCalled();
+      const lines = err.mock.calls.map((c) => c[0]);
+      expect(lines.filter((l) => l.includes('проверка условий: диск недоступен')).length).toBeGreaterThanOrEqual(2);
+      expect(lines.some((l) => l.includes('sweep: диск недоступен'))).toBe(true);
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      err.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   test('checkAll обходит dID из хранилища; start/stop; чистка кадров при старте', async () => {
     jest.useFakeTimers();
     try {

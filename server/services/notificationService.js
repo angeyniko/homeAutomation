@@ -240,13 +240,15 @@ function createNotificationService({
   }
   function start() {
     if (timer) return;
-    timer = setInterval(() => { checkAll(); }, config.NOTIFICATION_CHECK_INTERVAL_MS);
+    // Ошибка обхода (например, listDIDs) — в лог, а не в unhandledRejection
+    const runCheck = () => checkAll().catch((e) => logger.logErrorMessage(`[notificationService] - проверка условий: ${e.message}`));
+    timer = setInterval(runCheck, config.NOTIFICATION_CHECK_INTERVAL_MS);
     timer.unref?.();
-    checkAll();
+    runCheck();
     const sweepMs = Math.max(1, parseInt(process.env.NOTIFICATION_MEDIA_SWEEP_MIN, 10) || 60) * 60000;
     sweepTimer = setInterval(() => { sweepMedia().catch((e) => logger.logErrorMessage(`[notificationService] - sweep: ${e.message}`)); }, sweepMs);
     sweepTimer.unref?.();
-    sweepMedia().catch(() => {});
+    sweepMedia().catch((e) => logger.logErrorMessage(`[notificationService] - sweep: ${e.message}`));
     logger.logInfoMessage(`[notificationService] - запущена, проверка раз в ${config.NOTIFICATION_CHECK_INTERVAL_MS} мс`);
   }
 
