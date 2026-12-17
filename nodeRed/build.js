@@ -82,6 +82,8 @@ function build() {
   comment(t1, 'Инициализация устройств',
     'Файл: env NR_DEVICES_FILE, по умолчанию /home/webApp/nodered/devices.json.\n' +
     'Читается при старте и по кнопке. Результат — global "nr", сводка уходит в «Устройства» и «Коммуникации».\n' +
+    'Удачно разобранный файл сохраняется рабочей копией (devices.last-good.json): если devices.json испорчен\n' +
+    'или удалён, Node-RED стартует по ней. Описание устройств уходит на сервер вместе с init_ws.\n' +
     'Ошибки файла — в панели отладки и в статусе узла «Разбор конфигурации».', 170, 40);
   const n1 = {};
   n1.start = inject(t1, 'Старт / перечитать', { once: true, delay: '0.5' }, 150, 100, [[ref(t1, 'Путь к файлу')]]);
@@ -91,11 +93,28 @@ function build() {
     filename: '', format: 'utf8', chunk: false, sendError: false, encoding: 'utf8', allProps: false,
     wires: [[ref(t1, 'Разбор конфигурации')]],
   });
-  fn(t1, 'Разбор конфигурации', 'initParse', 1, 790, 100, [[ref(t1, 'Новая конфигурация'), ref(t1, 'Сводка')]]);
+  fn(t1, 'Разбор конфигурации', 'initParse', 3, 790, 100, [
+    [ref(t1, 'Новая конфигурация'), ref(t1, 'Сводка')], [ref(t1, 'Запись рабочей копии')], [ref(t1, 'Чтение рабочей копии')],
+  ]);
   const cfgOut = linkOut(t1, 'Новая конфигурация', 995, 80);
   debug(t1, 'Сводка', 990, 130);
-  catchAll(t1, 140, 180, [[ref(t1, 'Ошибки')]]);
-  debug(t1, 'Ошибки', 330, 180, { full: true });
+  // Рабочая копия: последний удачно разобранный devices.json — на случай испорченного или удалённого файла
+  add({
+    ...base(t1, 'Запись рабочей копии', 'file', 1010, 180), filename: '', appendNewline: false, createDir: false,
+    overwriteFile: 'true', encoding: 'utf8', wires: [[]],
+  });
+  const lastGoodRead = add({
+    ...base(t1, 'Чтение рабочей копии', 'file in', 560, 240),
+    filename: '', format: 'utf8', chunk: false, sendError: false, encoding: 'utf8', allProps: false,
+    wires: [[ref(t1, 'Разбор конфигурации')]],
+  });
+  add({
+    ...base(t1, 'Файл не прочитан', 'catch', 150, 240),
+    scope: [ref(t1, 'Чтение devices.json'), lastGoodRead.id], uncaught: false, wires: [[ref(t1, 'Нет файла устройств')]],
+  });
+  fn(t1, 'Нет файла устройств', 'initNoFile', 1, 350, 240, [[lastGoodRead.id]]);
+  catchAll(t1, 140, 300, [[ref(t1, 'Ошибки')]], true); // «файла нет» ловит свой catch
+  debug(t1, 'Ошибки', 330, 300, { full: true });
 
   // ── Вкладка 2. Устройства ─────────────────────────────────────────────
   const t2 = tab('devices', '2. Устройства',

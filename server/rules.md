@@ -59,9 +59,9 @@
 | Направление | type | Допустимые request |
 |---|---|---|
 | Vue → сервер | `auth` | `login`, `resume` (без сессии); `logout`, `refresh`, `changePassword`, `profile`, `updateProfile`, `telegramLinkCode`, `telegramUnlink` (нужна сессия) |
-| Vue → сервер | `get` | `config`, `statistics`, `schedules`, `scenarios`, `notification`, `notificationStatus`, `notificationSnapshot`, `messages`, `videoCameras`, `videoSnapshot`, `videoStatus` |
+| Vue → сервер | `get` | `config`, `statistics`, `schedules`, `scenarios`, `notification`, `notificationStatus`, `notificationSnapshot`, `messages`, `devices`, `videoCameras`, `videoSnapshot`, `videoStatus` |
 | Vue → сервер | `post` | `setpoints`, `system`, `sensors`, `wsConnect`, `videoSubscribe`, `notification` (`action: create \| edit \| delete`), `scenarios` (`action: create \| edit \| delete \| enable \| settings`), `add/del/update` + `schedules` / `statistics`, администрирование: `createUser`, `linkUserToDataSource`, `userConfigRequest`, `userConfigEdit`, `resetUserPassword`, `deleteUser` |
-| NodeRED → сервер | `init` | `init_ws` — регистрация соединения |
+| NodeRED → сервер | `init` | `init_ws` — регистрация соединения; `devices` — описание устройств объекта |
 | NodeRED → сервер | `post` | данные датчиков (`payload.room`, `item_name`, `item_value`; необязательно `item_type`, `title`, `group`) |
 | NodeRED → сервер | `message` | `notify` — оповещение |
 | Сервер → Vue | `response` | успешный ответ на запрос |
@@ -103,6 +103,11 @@
 ### Правила для NodeRED
 - Подключаться к `WSR_PORT_IN`. Параметр `?id=` необязателен и только логируется.
 - Первым сообщением отправить `init/init_ws` с `name = dID`, иначе соединение не получит команд от Vue.
+- Сразу после `init_ws` и после каждого перечитывания `devices.json` отправлять описание устройств: `{ "type": "init", "request": "devices", "name": "<dID>", "payload": manifest }`.
+  - `manifest = { version, loadedAt, source: "file" | "lastGood", warnings: [..], rooms: { room01: { title, group } }, devices: [{ id, title, topic, room, timeoutSec, connectItem, points: [{ request, room, item_name, type, writable, min, max }] }] }`; лишние поля отбрасываются, точек не больше 5000.
+  - Сервер (`services/deviceCatalog.js`) хранит копию в `.configData/<dID>_devices.json` (пишет только при новой `version`), переносит `title`/`group` комнат в config-файл, создаёт комнаты, в которых есть точки, и при изменении config-файла рассылает его приложениям этого `dID` (`response/config`).
+  - `source: "lastGood"` — Node-RED не смог прочитать `devices.json` и работает по рабочей копии: сервер пишет ошибку в журнал.
+  - `get/devices` (уровень 2) → `response/devices { manifest, notInManifest }`: описание (или `null`, если Node-RED его ещё не присылал) и точки config-файла, которых в описании нет (удалены из `devices.json` или пришли из другого источника, например Modbus).
 - Датчики отправлять как `post` с обязательными `room`, `item_name`, `item_value`. Сервер ставит их в очередь по ключу `type|name|request|room|item_name`: повтор с тем же ключом заменяет значение. Очередь обрабатывается каждые 15 с, до 3 повторов с паузой не меньше 5 с.
 - Оповещения: `{ "type": "message", "request": "notify", "name": "<dID>", "payload": { "level": 1, "message": "...", "severity": "alarm", "title": "...", "room": "...", "item_name": "..." } }`.
   - `level` (1..3, по умолчанию 1) — минимальный уровень получателя (`permissionLevel >= level`).

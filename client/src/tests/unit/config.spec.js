@@ -159,12 +159,29 @@ describe('Vuex config module', () => {
       expect(state.configs['unknown']).toBeUndefined();
     });
 
-    it('UPDATE_CONFIG_VALUE игнорирует вызов если комната не найдена', () => {
-      state.configs['device123'] = {};
+    it('UPDATE_CONFIG_VALUE создаёт новую комнату (устройство добавлено при открытом приложении)', () => {
+      state.configs['device123'] = { init: {}, room01: { id: 0, title: 'Кухня' } };
       configModule.mutations.UPDATE_CONFIG_VALUE(state, {
-        dID: 'device123', room: 'roomX', type: 'sensors', name: 'temp1', value: 42,
+        dID: 'device123', room: 'room02', type: 'sensors', name: 'dTemp02', value: 61.5, title: 'Баня', group: 'Двор',
       });
-      expect(state.configs['device123']['roomX']).toBeUndefined();
+      expect(state.configs['device123'].room02).toEqual({
+        id: 1, title: 'Баня', group: 'Двор',
+        sensors: { dTemp02: { value: 61.5, lastUpdate: 'MOCKED_TIMESTAMP' } },
+      });
+      configModule.mutations.UPDATE_CONFIG_VALUE(state, {
+        dID: 'device123', room: 'room03', type: 'sensors', name: 'dTemp03', value: 1,
+      });
+      expect(state.configs['device123'].room03.title).toBe('Комната-room03');
+    });
+
+    it('UPDATE_CONFIG_VALUE игнорирует недопустимое имя комнаты', () => {
+      state.configs['device123'] = {};
+      for (const room of ['init', '__proto__', 'x', undefined]) {
+        configModule.mutations.UPDATE_CONFIG_VALUE(state, {
+          dID: 'device123', room, type: 'sensors', name: 'temp1', value: 42,
+        });
+      }
+      expect(Object.keys(state.configs['device123'])).toEqual([]);
     });
 
     // ── UPDATE_SCHEDULE_VALUE ─────────────────────────────────────────────────

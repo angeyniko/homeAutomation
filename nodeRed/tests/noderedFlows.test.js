@@ -41,7 +41,7 @@ function runtime(envVars = {}) {
 function loaded(config = EXAMPLE) {
   const rt = runtime();
   const r = rt.run('Разбор конфигурации', { payload: JSON.stringify(config) });
-  return { ...rt, summary: r.result.payload, parseNode: r.node };
+  return { ...rt, summary: r.result[0].payload, parseNode: r.node, parsed: r.result };
 }
 
 const posts = (result) => (result && result[0] ? result[0].map((m) => m.payload) : []);
@@ -112,8 +112,10 @@ describe('Инициализация', () => {
       ],
     });
     expect(summary.points).toBe(3);
-    expect(summary.warnings).toHaveLength(8);
-    expect(parseNode.warn).toHaveBeenCalledTimes(8);
+    // 8 ошибок точек и устройств + 3 точки в комнатах, которых нет в rooms
+    expect(summary.warnings).toHaveLength(11);
+    expect(parseNode.warn).toHaveBeenCalledTimes(11);
+    expect(summary.warnings.filter((w) => /нет в rooms/.test(w))).toHaveLength(3);
     const nr = global.get('nr');
     expect(nr.points['setpoints|room01|xp1'].set).toBeNull();
     expect(nr.wildcards).toEqual([{ topic: 'x/w/#', keys: ['sensors|room02|dHum01'] }]);
@@ -122,10 +124,95 @@ describe('Инициализация', () => {
   test('некорректный JSON и отсутствие dID — ошибка, global не меняется', () => {
     const rt = runtime();
     const bad = rt.run('Разбор конфигурации', { payload: '{oops' });
-    expect(bad.result).toBeNull();
+    expect(bad.result.slice(0, 2)).toEqual([null, null]);
     expect(bad.node.error).toHaveBeenCalled();
-    expect(rt.run('Разбор конфигурации', { payload: { dID: '../x', devices: [] } }).result).toBeNull();
+    expect(rt.run('Разбор конфигурации', { payload: { dID: '../x', devices: [] } }).result[0]).toBeNull();
     expect(rt.global.get('nr')).toBeUndefined();
+  });
+
+  test('неизвестные поля и комнаты без описания — замечание, точка работает', () => {
+    const { summary, global } = loaded({
+      dID: 'd1',
+      comment: 'пояснение',
+      rooms: { room01: { title: 'Кухня' } },
+      devices: [{ id: 'a', topic: 'x/a', room: 'room01', timeout: 30, _note: 'ок', points: [
+        { item_name: 'dTemp01', deadbnad: 0.2, set: { feild: 'x' } },
+        { item_name: 'dTemp02', room: 'room1' },
+      ] }],
+    });
+    expect(summary.points).toBe(2);
+    expect(summary.warnings).toEqual([
+      'устройство a: неизвестное поле timeout — не используется (опечатка?)',
+      'устройство a, точка dTemp01: неизвестное поле deadbnad — не используется (опечатка?)',
+      'устройство a, точка dTemp01, set: неизвестное поле feild — не используется (опечатка?)',
+      'устройство a, точка dTemp02: комнаты room1 нет в rooms — на сервере она появится как «Комната-room1»',
+    ]);
+    expect(global.get('nr').points['sensors|room1|dTemp02']).toBeDefined();
+  });
+
+  test('описание устройств для сервера: комнаты, точки, версия меняется вместе с файлом', () => {
+    const { global } = loaded();
+    const m = global.get('nr').manifest;
+    expect(m).toMatchObject({ source: 'file', warnings: [], rooms: { room01: { title: 'Гостиная', group: '1 этаж' } } });
+    expect(m.devices.map((d) => d.id)).toEqual(['th_living', 'relay_lamp', 'trv_boiler', 'tasmota_pump']);
+    expect(m.devices[2].points).toContainEqual({ request: 'setpoints', room: 'room02', item_name: 'sTemp02', type: 'num', writable: true, min: 5, max: 30 });
+    expect(m.devices[0].points[0]).toMatchObject({ item_name: 'dTemp01', writable: false });
+    expect(JSON.stringify(m)).not.toMatch(/\/set"/); // топики записи серверу не нужны
+    expect(m.version).toMatch(/^[0-9a-f]{8}$/);
+    expect(loaded().global.get('nr').manifest.version).toBe(m.version);
+    const changed = JSON.parse(JSON.stringify(EXAMPLE));
+    changed.rooms.room01.title = 'Зал';
+    expect(loaded(changed).global.get('nr').manifest.version).not.toBe(m.version);
+  });
+
+  test('рабочая копия: пишется при изменении файла, читается, если файл испорчен', () => {
+    const rt = runtime({ NR_DEVICES_FILE: '/d/devices.json' });
+    const raw = JSON.stringify(EXAMPLE);
+    const first = rt.run('Разбор конфигурации', { payload: raw }).result;
+    expect(first[1]).toEqual({ filename: '/d/devices.last-good.json', payload: raw });
+    expect(rt.run('Разбор конфигурации', { payload: raw }).result[1]).toBeNull(); // не изменился — не пишем
+
+    // Старт с испорченным файлом: конфигурации в памяти нет → читаем рабочую копию
+    const fresh = runtime({ NR_DEVICES_FILE: '/d/devices.json' });
+    const bad = fresh.run('Разбор конфигурации', { payload: '{"dID": "igumen",' }).result;
+    expect(bad[0]).toBeNull();
+    expect(bad[2]).toMatchObject({ filename: '/d/devices.last-good.json', fromLastGood: true, reason: expect.stringMatching(/ошибка JSON/) });
+    const fromCopy = fresh.run('Разбор конфигурации', { ...bad[2], payload: raw });
+    expect(fromCopy.result[0].payload).toMatchObject({ dID: 'igumen', devices: 4 });
+    expect(fromCopy.result[1]).toBeNull(); // копию копией не перезаписываем
+    const nr = fresh.global.get('nr');
+    expect(nr.manifest.source).toBe('lastGood');
+    expect(nr.manifest.warnings[0]).toMatch(/работает рабочая копия/);
+    // Испорчена и копия — дальше не читаем (без зацикливания)
+    const both = runtime().run('Разбор конфигурации', { fromLastGood: true, payload: '{' });
+    expect(both.result).toEqual([null, null, null]);
+    expect(both.node.error).toHaveBeenCalledWith(expect.stringMatching(/рабочая копия/), expect.anything());
+
+    // Перечитали испорченный файл во время работы — остаётся конфигурация в памяти
+    expect(rt.run('Разбор конфигурации', { payload: '{' }).result).toEqual([null, null, null]);
+    expect(rt.global.get('nr').dID).toBe('igumen');
+  });
+
+  test('нет devices.json: читаем рабочую копию; нет и её — только сообщение', () => {
+    const rt = runtime({ NR_DEVICES_FILE: '/d/devices.json' });
+    const err = (name) => ({ error: { message: 'ENOENT', source: { name } } });
+    expect(rt.run('Нет файла устройств', err('Чтение devices.json')).result)
+      .toEqual({ filename: '/d/devices.last-good.json', fromLastGood: true, reason: 'файл не прочитан: ENOENT' });
+    const none = rt.run('Нет файла устройств', { ...err('Чтение рабочей копии'), fromLastGood: true });
+    expect(none.result).toBeNull();
+    expect(none.node.warn).toHaveBeenCalledWith(expect.stringMatching(/создайте devices.json/));
+    rt.global.set('nr', { dID: 'x' });
+    expect(rt.run('Нет файла устройств', err('Чтение devices.json')).result).toBeNull(); // есть конфигурация в памяти
+  });
+
+  test('проводка: разбор → запись и чтение рабочей копии, catch только на чтение файлов', () => {
+    const node = (name) => flows.find((n) => n.name === name && n.z === flows.find((t) => t.label === '1. Инициализация').id);
+    const parse = node('Разбор конфигурации');
+    expect(parse.wires[1]).toEqual([node('Запись рабочей копии').id]);
+    expect(parse.wires[2]).toEqual([node('Чтение рабочей копии').id]);
+    expect(node('Чтение рабочей копии').wires).toEqual([[parse.id]]);
+    expect(node('Файл не прочитан').scope).toEqual([node('Чтение devices.json').id, node('Чтение рабочей копии').id]);
+    expect(node('Нет файла устройств').wires).toEqual([[node('Чтение рабочей копии').id]]);
   });
 });
 
@@ -137,7 +224,10 @@ describe('Коммуникации: MQTT', () => {
     expect(result[0][1]).toEqual({ action: 'subscribe', topic: summary.topics });
     expect(result[1]).toBeNull(); // нет связи с сервером — init_ws позже
     flowOf('3. Коммуникации').set('wsOnline', true);
-    expect(run('Подписки и регистрация', { payload: summary }).result[1].payload).toMatchObject({ type: 'init', request: 'init_ws' });
+    const [init, devices] = run('Подписки и регистрация', { payload: summary }).result[1];
+    expect(init.payload).toMatchObject({ type: 'init', request: 'init_ws' });
+    expect(devices.payload).toMatchObject({ type: 'init', request: 'devices' });
+    expect(devices.payload.payload.devices).toHaveLength(4);
   });
 
   test('предобработка: только известные топики, разбор payload, лимит размера', () => {
@@ -406,7 +496,8 @@ describe('Коммуникации: сервер', () => {
     const rt = loaded();
     const status = (fill) => rt.run('Подключение к серверу', { status: { fill, text: 'x' } }).result;
     const up = status('green');
-    expect(up[0].payload).toEqual({ type: 'init', request: 'init_ws', payload: { source: 'nodered' } });
+    expect(up[0][0].payload).toEqual({ type: 'init', request: 'init_ws', payload: { source: 'nodered' } });
+    expect(up[0][1].payload).toMatchObject({ type: 'init', request: 'devices', payload: { version: expect.any(String) } });
     expect(up[1]).toEqual({ topic: 'resend' });
     expect(status('green')).toBeNull();
     expect(status('red')).toBeNull();

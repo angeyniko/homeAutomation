@@ -21,12 +21,31 @@ function toBool(v) {
   return null;
 }
 
+// Файл устройств: NR_DEVICES_FILE, иначе путь по умолчанию
+function devicesFilePath() {
+  return env.get('NR_DEVICES_FILE') || '/home/webApp/nodered/devices.json';
+}
+
 // Путь к копии сценариев: NR_SCENARIOS_FILE, иначе scenarios.json рядом с devices.json.
 // Одна функция для узла «Путь к файлу сценариев» и движка: сервер может прислать сценарии
 // раньше, чем отработает узел пути, и копия должна записаться и в этом случае.
 function scenariosFilePath() {
-  const devices = env.get('NR_DEVICES_FILE') || '/home/webApp/nodered/devices.json';
-  return env.get('NR_SCENARIOS_FILE') || `${devices.replace(/[^/]*$/, '')}scenarios.json`;
+  return env.get('NR_SCENARIOS_FILE') || `${devicesFilePath().replace(/[^/]*$/, '')}scenarios.json`;
+}
+
+// Рабочая копия devices.json — последний удачно разобранный файл (рядом с ним)
+function lastGoodFilePath() {
+  return devicesFilePath().replace(/(\.json)?$/, '.last-good.json');
+}
+
+// Короткий хеш строки (FNV-1a, 32 бита) — версия описания устройств, изменился ли файл
+function hash32(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
 }
 
 // Vue присылает room и как строку, и как массив из одного элемента

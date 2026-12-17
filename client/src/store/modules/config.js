@@ -137,16 +137,27 @@ export default {
       configWaiters.clear();
     },
 
-    UPDATE_CONFIG_VALUE(state, { dID, room, type, name, value }) {
+    UPDATE_CONFIG_VALUE(state, { dID, room, type, name, value, title, group }) {
       const config = state.configs[dID];
       if (!config) {
         logger.error(`[config] - UPDATE_CONFIG_VALUE - dID ${dID} не найден`);
         return;
       }
-      const roomObj = config[room];
+      let roomObj = config[room];
       if (!roomObj) {
-        logger.error(`[config] - UPDATE_CONFIG_VALUE - комната ${room} не найдена`);
-        return;
+        // Новая комната (устройство добавлено, пока приложение открыто): сервер создал её
+        // при первом значении — создаём и здесь, как сервер, чтобы значение не терялось до перезагрузки
+        if (!room || typeof room !== 'string' || !/^(room\w+|common)$/.test(room)) {
+          logger.error(`[config] - UPDATE_CONFIG_VALUE - комната ${room} не найдена`);
+          return;
+        }
+        roomObj = {
+          id: Object.keys(config).filter((k) => k.startsWith('room')).length,
+          title: title || `Комната-${room}`,
+          group: group || '',
+        };
+        config[room] = roomObj;
+        logger.info(`[config] - новая комната ${room} (${roomObj.title})`);
       }
       if (!name) {
         logger.warn('[config] - UPDATE_CONFIG_VALUE - не указано имя элемента', { room, type });
@@ -482,6 +493,8 @@ export default {
           type,
           name: payload.item_name,
           value: payload.item_value ?? payload.value,
+          title: payload.title,
+          group: payload.group,
         });
         return;
       }

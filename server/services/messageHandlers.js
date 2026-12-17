@@ -12,6 +12,7 @@ const telegramService = require('./telegramService.js');
 const videoHub = require('./videoHub.js');
 const notificationService = require('./notificationService.js');
 const scenarioService = require('./scenarioService.js');
+const deviceCatalog = require('./deviceCatalog.js');
 const { createNotificationStore } = require('./notificationStore.js');
 const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
 
@@ -303,6 +304,11 @@ const handleGet = async (clientId, data) => {
       case 'statistics': {
         const statisticsData = await readFileSafely(dID, 'statistics');
         sendResponse('statistics', statisticsData.data);
+        break;
+      }
+      case 'devices': {
+        // Описание устройств от Node-RED и точки config-файла, которых в нём нет
+        sendResponse('devices', await deviceCatalog.get().getForApp(dID));
         break;
       }
       case 'messages': {

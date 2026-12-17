@@ -1,0 +1,125 @@
+// deviceCatalog: описание устройств от Node-RED → копия, комнаты config-файла, рассылка приложениям
+const { createDeviceCatalog, validateManifest, applyRooms } = require('../../services/deviceCatalog');
+
+function fakeStore(files = {}) {
+  const data = { ...files };
+  const path = (dID, type) => `/d/${dID}${type === 'config' ? '' : `_${type}`}.json`;
+  return {
+    data,
+    writes: [],
+    resolveConfigPath: path,
+    async readFileIfExists(dID, type) {
+      const p = path(dID, type);
+      return data[p] ? { data: data[p], filePath: p } : null;
+    },
+    async readFileSafely(dID, type) {
+      const p = path(dID, type);
+      if (!data[p]) data[p] = { init: { dID } };
+      return { data: data[p], filePath: p };
+    },
+    async writeFileSafely(p, content) {
+      this.writes.push(p);
+      data[p] = JSON.parse(content);
+    },
+  };
+}
+const log = { logInfoMessage: jest.fn(), logErrorMessage: jest.fn() };
+function fakeWs(clients = ['c1']) {
+  const sent = [];
+  return {
+    sent,
+    getUserConnections: () => clients.map((clientId) => ({ clientId })),
+    sendToConnection: (...args) => { sent.push(args); return true; },
+  };
+}
+
+const manifest = (over = {}) => ({
+  version: 'aaaa0001',
+  loadedAt: '2026-12-17T10:00:00.000Z',
+  source: 'file',
+  warnings: [],
+  rooms: { room01: { title: 'Гостиная', group: '1 этаж' }, room02: { title: 'Баня', group: 'Двор' }, room09: { title: 'Пустая' } },
+  devices: [
+    { id: 'th', title: 'Датчик', topic: 'z/th', room: 'room01', timeoutSec: 30, connectItem: null,
+      points: [{ request: 'sensors', room: 'room01', item_name: 'dTemp01', type: 'num', writable: false, min: null, max: null }] },
+    { id: 'th2', title: 'Баня', topic: 'z/th2', room: 'room02', timeoutSec: 0, connectItem: null,
+      points: [{ request: 'sensors', room: 'room02', item_name: 'dTemp02', type: 'num', writable: false, min: null, max: null }] },
+  ],
+  ...over,
+});
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('validateManifest', () => {
+  test('лишние поля отбрасываются, ошибки формата — отказ', () => {
+    const { value } = validateManifest({ ...manifest(), extra: 1, devices: [{ ...manifest().devices[0], secret: 'x' }] });
+    expect(value.extra).toBeUndefined();
+    expect(value.devices[0].secret).toBeUndefined();
+    expect(validateManifest({ ...manifest(), version: undefined }).error).toMatch(/version/);
+    expect(validateManifest(manifest({ devices: [{ id: 'a', points: [{ request: 'bad', room: 'r', item_name: 'x' }] }] })).error).toBeTruthy();
+    expect(validateManifest(manifest({ rooms: { 'bad key': {}, room01: { title: 'ok' } } })).value.rooms).toEqual({ room01: { title: 'ok', group: '' } });
+  });
+});
+
+describe('applyRooms', () => {
+  test('создаёт комнаты с точками, обновляет названия и группы, пустые не создаёт', () => {
+    const config = { init: {}, room01: { id: 0, title: 'Комната-room01', group: '', sensors: { dTemp01: { value: 1 } } } };
+    expect(applyRooms(config, validateManifest(manifest()).value)).toBe(true);
+    expect(config.room01).toMatchObject({ title: 'Гостиная', group: '1 этаж', sensors: { dTemp01: { value: 1 } } });
+    expect(config.room02).toEqual({ id: 1, title: 'Баня', group: 'Двор' });
+    expect(config.room09).toBeUndefined();
+    expect(applyRooms(config, validateManifest(manifest()).value)).toBe(false); // повтор — без изменений
+  });
+});
+
+describe('accept', () => {
+  test('копия описания, комнаты в config-файле и рассылка config приложениям', async () => {
+    const store = fakeStore({ '/d/igumen.json': { init: {}, room01: { id: 0, title: 'Комната-room01', group: '' } } });
+    const ws = fakeWs(['c1', 'c2']);
+    const cat = createDeviceCatalog({ store, wsManager: ws, log });
+    const res = await cat.accept('igumen', manifest());
+    expect(res).toMatchObject({ ok: true, isNew: true, roomsChanged: true, pushed: 2 });
+    expect(store.data['/d/igumen_devices.json']).toMatchObject({ version: 'aaaa0001', receivedAt: expect.any(String) });
+    expect(store.data['/d/igumen.json'].room02.title).toBe('Баня');
+    expect(ws.sent[0]).toEqual(['VUE_connections', 'c1', 'response', 'config', 'igumen', store.data['/d/igumen.json']]);
+
+    // Та же версия при переподключении Node-RED — ничего не пишем и не рассылаем
+    store.writes.length = 0; ws.sent.length = 0;
+    expect(await cat.accept('igumen', manifest())).toMatchObject({ ok: true, isNew: false, roomsChanged: false, pushed: 0 });
+    expect(store.writes).toEqual([]);
+    expect(ws.sent).toEqual([]);
+  });
+
+  test('рабочая копия в Node-RED — ошибка в журнале; плохое описание и dID — отказ без записи', async () => {
+    const store = fakeStore();
+    const cat = createDeviceCatalog({ store, wsManager: fakeWs([]), log });
+    await cat.accept('igumen', manifest({ source: 'lastGood', warnings: ['devices.json не прочитан (ошибка JSON) — работает рабочая копия'] }));
+    expect(log.logErrorMessage).toHaveBeenCalledWith(expect.stringMatching(/работает рабочая копия/));
+    store.writes.length = 0;
+    expect((await cat.accept('igumen', { version: 1 })).ok).toBe(false);
+    expect((await cat.accept('../x', manifest())).ok).toBe(false);
+    expect(store.writes).toEqual([]);
+  });
+});
+
+describe('getForApp', () => {
+  test('описание и точки config-файла, которых в нём нет', async () => {
+    const store = fakeStore({
+      '/d/igumen.json': {
+        init: { limits: {} },
+        room01: { title: 'Гостиная', sensors: { dTemp01: {}, dOld01: {} }, setpoints: { sTemp01: {} } },
+        common: { system: { dMode: {} } },
+      },
+    });
+    const cat = createDeviceCatalog({ store, wsManager: fakeWs([]), log });
+    expect(await cat.getForApp('igumen')).toEqual({ manifest: null, notInManifest: [] });
+    await cat.accept('igumen', manifest());
+    const res = await cat.getForApp('igumen');
+    expect(res.manifest.version).toBe('aaaa0001');
+    expect(res.notInManifest).toEqual([
+      { request: 'sensors', room: 'room01', item_name: 'dOld01' },
+      { request: 'setpoints', room: 'room01', item_name: 'sTemp01' },
+      { request: 'system', room: 'common', item_name: 'dMode' },
+    ]);
+  });
+});

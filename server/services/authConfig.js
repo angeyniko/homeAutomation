@@ -64,6 +64,7 @@ const REQUIRED_LEVEL = {
     statistics: 1,
     schedules: 2,
     scenarios: 2,
+    devices: 2,
     notification: 1,
     notificationStatus: 1,
     notificationSnapshot: 1,

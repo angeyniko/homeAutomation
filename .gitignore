@@ -1,3 +1,7 @@
 node_modules/
 coverage/
 client/dist/
+# Node-RED: рабочие файлы объекта (README: «devices.json и scenarios.json в .gitignore»)
+nodeRed/devices.json
+nodeRed/scenarios.json
+nodeRed/*.last-good.json

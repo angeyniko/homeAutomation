@@ -21,6 +21,7 @@ const videoHub = require('./services/videoHub.js');
 const motionClipService = require('./services/motionClipService.js');
 const notificationService = require('./services/notificationService.js');
 const scenarioService = require('./services/scenarioService.js');
+const deviceCatalog = require('./services/deviceCatalog.js');
 const { createCommandGateway } = require('./services/commandGateway.js');
 
 const { addMessageToQueue, processAllQueues, messageQueue } = require('./services/messageStore.js');
@@ -450,6 +451,10 @@ if (NODERED_ENABLED) {
                       // Сценарии сервера — в Node-RED (без файла на сервере он работает по своему)
                       scenarioService.get().sendToNodeRED(dID)
                         .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - сценарии → ${dID}: ${e.message}`));
+                    } else if (checkInputMessage.data.request === 'devices' && dID) {
+                      // Описание устройств объекта (devices.json Node-RED): копия, комнаты, рассылка приложениям
+                      deviceCatalog.get().accept(dID, checkInputMessage.data.payload)
+                        .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - описание устройств ${dID}: ${e.message}`));
                     }
                 break;
               case 'message':
