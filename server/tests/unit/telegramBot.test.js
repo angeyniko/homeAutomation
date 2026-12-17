@@ -26,6 +26,36 @@ describe('TelegramBot.call', () => {
     });
   });
 
+  test('sendVideo: Blob с диска уходит как есть, Buffer оборачивается; таймаут из параметра', async () => {
+    jest.useFakeTimers();
+    try {
+      let aborted = null;
+      const fetchImpl = jest.fn((url, opts) => new Promise((resolve, reject) => {
+        opts.signal.addEventListener('abort', () => { aborted = Date.now(); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+      }));
+      const bot = new TelegramBot({ token: TOKEN, fetchImpl });
+      const blob = new Blob([Buffer.alloc(16)], { type: 'video/mp4' });
+      const p = bot.sendVideo('42', blob, { caption: 'Двор', filename: 'cam01.mp4', timeoutMs: 300000 });
+      p.catch(() => {});
+      const form = fetchImpl.mock.calls[0][1].body;
+      expect(form.get('video').size).toBe(16);
+      expect(form.get('video').name).toBe('cam01.mp4');
+      expect(form.get('timeoutMs')).toBeNull(); // не попадает в поля формы
+      jest.advanceTimersByTime(299000);
+      expect(aborted).toBeNull();
+      jest.advanceTimersByTime(2000);
+      await expect(p).rejects.toThrow();
+    } finally {
+      jest.useRealTimers();
+    }
+    const fetchImpl = jest.fn(async () => okResponse({ message_id: 5 }));
+    const bot = new TelegramBot({ token: TOKEN, fetchImpl });
+    await bot.sendVideo('42', Buffer.from('MP4DATA'));
+    const video = fetchImpl.mock.calls[0][1].body.get('video');
+    expect(video.size).toBe(7);
+    expect(video.type).toBe('video/mp4');
+  });
+
   test('sendPhoto: multipart/form-data без JSON-заголовка, файл JPEG и подпись', async () => {
     const fetchImpl = jest.fn(async () => okResponse({ message_id: 3 }));
     const bot = new TelegramBot({ token: TOKEN, fetchImpl });

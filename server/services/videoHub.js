@@ -209,7 +209,7 @@ function createVideoHub({
           type: 'response', request: 'videoCameras', name: session.dID, payload: { cameras: listCameras(session) },
         }));
       } catch (e) {
-        logger.logDevMessage(`[videoHub] - notifyCameraList ${clientId}: ${e.message}`);
+        logger.logVideoMessage(`[videoHub] - notifyCameraList ${clientId}: ${e.message}`);
       }
     }
   }
@@ -291,7 +291,7 @@ function createVideoHub({
     try {
       ws.send(raw);
     } catch (e) {
-      logger.logDevMessage(`[videoHub] - send ${camera.id}: ${e.message}`);
+      logger.logVideoMessage(`[videoHub] - send ${camera.id}: ${e.message}`);
       return false;
     }
     lastSent.set(camera.id, t);

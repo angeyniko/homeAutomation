@@ -174,7 +174,8 @@ function createVideoStreamService({
   // ── Аргументы ffmpeg ────────────────────────────────────────────────
   function buildFfmpegArgs() {
     const c = config;
-    const args = [];
+    // Без баннера: при ошибке ffmpeg в лог попадает причина, а не 20 строк версии и сборки
+    const args = ['-hide_banner'];
 
     // ffmpegExtraArgs относятся ко входу (например, учётные данные или -rtsp_flags)
     const filters = [];
@@ -280,7 +281,7 @@ function createVideoStreamService({
     if (/error|failed|cannot/i.test(msg)) logger.logErrorMessage(`${tag()} - ffmpeg: ${msg}`);
     // Прогресс ffmpeg (frame=… fps=… раз в секунду на каждую камеру) забивает лог — временно отключён.
     // Ошибки выше пишутся по-прежнему. Вернуть — раскомментировать строку:
-    // else logger.logDevMessage(`${tag()} - ffmpeg: ${msg}`);
+    // else logger.logVideoMessage(`${tag()} - ffmpeg: ${msg}`);
   }
 
   function scheduleRestart() {
@@ -297,7 +298,7 @@ function createVideoStreamService({
 
   function startFfmpeg() {
     const args = buildFfmpegArgs();
-    logger.logDevMessage(`${tag()} - ffmpeg ${args.map(maskUrl).join(' ')}`);
+    logger.logVideoMessage(`${tag()} - ffmpeg ${args.map(maskUrl).join(' ')}`);
 
     let child;
     try {
@@ -433,7 +434,7 @@ function createVideoStreamService({
         ws.send(raw);
         sent++;
       } catch (e) {
-        logger.logDevMessage(`${tag()} - send: ${e.message}`);
+        logger.logVideoMessage(`${tag()} - send: ${e.message}`);
       }
     }
     if (sent > 0) {

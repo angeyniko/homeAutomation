@@ -108,9 +108,12 @@ class TelegramBot {
     return this.call('sendPhoto', form);
   }
 
-    // Видео из памяти (Buffer MP4). Воспроизведение в чате требует H.264.
-  sendVideo(chatId, video, { caption = '', filename = 'clip.mp4', ...extra } = {}) {
-    logger.logVideoMessage(`[TelegramBot] - sendVideo: чат ${chatId}, ${filename}, ${video.length} байт`);
+  // Видео MP4: Buffer или Blob. Blob из fs.openAsBlob читается с диска при отправке — файл не грузится
+  // в память целиком. Воспроизведение в чате требует H.264. timeoutMs — предел на загрузку
+  // (большой клип по медленному каналу грузится долго; по умолчанию 120 с).
+  sendVideo(chatId, video, { caption = '', filename = 'clip.mp4', timeoutMs = 120000, ...extra } = {}) {
+    const size = video.size ?? video.length;
+    logger.logVideoMessage(`[TelegramBot] - sendVideo: чат ${chatId}, ${filename}, ${size} байт, таймаут ${Math.round(timeoutMs / 1000)} с`);
     const form = new FormData();
     form.append('chat_id', String(chatId));
     if (caption) {
@@ -119,8 +122,8 @@ class TelegramBot {
     }
     form.append('supports_streaming', 'true');
     for (const [k, v] of Object.entries(extra)) form.append(k, String(v));
-    form.append('video', new Blob([video], { type: 'video/mp4' }), filename);
-    return this.call('sendVideo', form, { timeoutMs: 120000 });
+    form.append('video', video instanceof Blob ? video : new Blob([video], { type: 'video/mp4' }), filename);
+    return this.call('sendVideo', form, { timeoutMs });
   }
 
   // Ответ на нажатие кнопки (убирает «часики» у кнопки; text — всплывающая подсказка)

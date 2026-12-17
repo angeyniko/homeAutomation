@@ -28,6 +28,7 @@ function setup({ linked = [], forwardResult = true, cfg = {}, blocks = {} } = {}
   const bot = {
     sendMessage: jest.fn(async () => ({})),
     sendPhoto: jest.fn(async () => ({})),
+    sendVideo: jest.fn(async () => ({})),
     deleteMessage: jest.fn(async () => true),
     getMe: jest.fn(async () => ({ username: 'my_bot' })),
     setMyCommands: jest.fn(async () => true),
@@ -445,6 +446,17 @@ describe('telegramService: отправка', () => {
     expect(n).toBe(1);
     expect(bot.sendPhoto).toHaveBeenCalledWith('42', jpeg, { caption: 'Ворота &lt;1&gt;', disable_notification: true });
     expect(userStore.clearTelegram).toHaveBeenCalledWith('petr');
+  });
+
+  test('sendVideoToUsers: один раз в чат, предел загрузки передаётся боту', async () => {
+    const { service, bot } = setup();
+    const video = new Blob([Buffer.alloc(10)], { type: 'video/mp4' });
+    const n = await service.sendVideoToUsers([recipient, recipient], video, { caption: 'c', filename: 'cam.mp4', timeoutMs: 300000 });
+    expect(n).toBe(1);
+    expect(bot.sendVideo).toHaveBeenCalledTimes(1);
+    expect(bot.sendVideo).toHaveBeenCalledWith('42', video, { caption: 'c', filename: 'cam.mp4', timeoutMs: 300000 });
+    await service.sendVideoToUsers([recipient], video);
+    expect(bot.sendVideo.mock.calls[1][2]).toEqual({ caption: '', filename: 'clip.mp4' });
   });
 
   test('пользователь без chatId пропускается', async () => {

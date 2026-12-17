@@ -610,12 +610,14 @@ function createTelegramService({
     return sent;
   }
   // Видеоклип: один чат получает его один раз; со звуком — это тревога
-  // tag — префикс строк [VIDEO] (LOG_LEVEL=dev_video): результат и время по каждому чату
-  async function sendVideoToUsers(users, video, { caption = '', filename = 'clip.mp4', tag = '[telegramService]' } = {}) {
+  // video — Buffer или Blob (fs.openAsBlob: файл читается с диска при каждой отправке).
+  // tag — префикс строк [VIDEO] (LOG_LEVEL=dev_video): результат и время по каждому чату.
+  // timeoutMs — предел загрузки одного клипа (motionClipService считает его от размера файла)
+  async function sendVideoToUsers(users, video, { caption = '', filename = 'clip.mp4', tag = '[telegramService]', timeoutMs } = {}) {
     let sent = 0;
     for (const user of uniqueChats(users)) {
       const t0 = Date.now();
-      const ok = await deliver(user, (chatId) => bot.sendVideo(chatId, video, { caption, filename }));
+      const ok = await deliver(user, (chatId) => bot.sendVideo(chatId, video, { caption, filename, ...(timeoutMs ? { timeoutMs } : {}) }));
       logger.logVideoMessage(`${tag}: Telegram ${user.username}: ${ok ? 'доставлено' : 'НЕ доставлено (причина — строкой выше)'}, ${Date.now() - t0} мс`);
       if (ok) sent++;
       await sleep(40);

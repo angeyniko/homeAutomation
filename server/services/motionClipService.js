@@ -31,6 +31,14 @@
 //   CLIP_KEEP_DAYS              — срок хранения клипов, дней (по умолчанию 7, 0 — без ограничения по сроку)
 //   CLIP_KEEP_MAX_MB            — общий лимит хранилища клипов, МБ (0 — без лимита); при превышении удаляются самые старые
 //   CLIP_KEEP_SWEEP_MIN         — как часто чистить хранилище, минут (по умолчанию 60)
+//   CLIP_RTSP_TIMEOUT_SEC       — камера не отвечает столько секунд — ffmpeg прекращает попытку (по умолчанию 10, 0 — выкл.).
+//                                 Опция ffmpeg выбирается по версии: 4.x — -stimeout, 5+ — -timeout
+//   CLIP_UPLOAD_MIN_KBIT        — худшая ожидаемая скорость отдачи в интернет, кбит/с (по умолчанию 1000): от неё и
+//                                 размера клипа считается предел загрузки в Telegram — 60 с + размер / скорость
+//
+// Клип сначала сохраняется на диск (CLIP_KEEP_DIR), затем отправляется прямо из файла — в память целиком не читается.
+// Камера не отдала видео (RTSP недоступен, завис, пустой файл) — подписчикам уходит текстовое оповещение
+// «Движение, видео получить не удалось» и последний кадр камеры, если он свежий.
 //
 // Отладка: LOG_LEVEL=dev_video — в лог идут только строки [VIDEO] этого сервиса по этапам:
 // приём → решение → ffmpeg (запуск/завершение) → клип (размер) → получатели → Telegram (по чатам) →
@@ -38,7 +46,7 @@
 // находятся grep'ом: journalctl -u myhome | grep 'cam01#12'.
 'use strict';
 
-const { spawn: nodeSpawn } = require('child_process');
+const { spawn: nodeSpawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -53,6 +61,8 @@ const TAG = '[motionClipService]';
 const HEAD_BYTES = 64 * 1024;       // событие — в начале тела; картинку из multipart читать не нужно
 const TELEGRAM_LIMIT_MB = 49;       // Bot API: файл до 50 МБ
 const KILL_GRACE_MS = 30000;        // запас на подключение к RTSP сверх длины клипа
+const UPLOAD_BASE_MS = 60000;       // к расчётному времени загрузки клипа в Telegram
+const FRAME_MAX_AGE_MS = 120000;    // кадр для оповещения без видео не старше
 
 const mb = (bytes) => `${(bytes / 1048576).toFixed(2)} МБ`;
 const vlog = (id, msg) => logger.logVideoMessage(`${TAG} ${id}: ${msg}`);
@@ -81,6 +91,8 @@ function loadClipConfig(env = process.env) {
     keepDays: int(env.CLIP_KEEP_DAYS, 7, 0),
     keepMaxMb: int(env.CLIP_KEEP_MAX_MB, 0, 0),
     keepSweepMin: int(env.CLIP_KEEP_SWEEP_MIN, 60, 1),
+    rtspTimeoutSec: int(env.CLIP_RTSP_TIMEOUT_SEC, 10, 0, 120),
+    uploadMinKbit: int(env.CLIP_UPLOAD_MIN_KBIT, 1000, 64),
     maxMb: TELEGRAM_LIMIT_MB,
   };
 }
@@ -111,6 +123,33 @@ function parseCameraEvent(buffer) {
   return { type: pick('eventType'), state: pick('eventState') };
 }
 
+// Старший номер версии из `ffmpeg -version`: «4.4.2-0ubuntu…» → 4, «n6.1» → 6.
+// Сборки из git («N-112345-g…», «2024-01-01-git-…») — новые, считаем 99. Не понятно — null.
+function parseFfmpegMajor(text) {
+  const head = String(text || '').split('\n')[0];
+  const m = head.match(/version\s+n?(\d+)\./);
+  if (m) return Number(m[1]);
+  if (/version\s+(N-|\d{4}-\d{2}-\d{2})/.test(head)) return 99;
+  return null;
+}
+
+function defaultFfmpegVersion(bin) {
+  return new Promise((resolve) => {
+    execFile(bin, ['-hide_banner', '-version'], { timeout: 10000 }, (e, stdout) => resolve(e ? null : parseFfmpegMajor(stdout)));
+  });
+}
+
+// Последний кадр камеры из videoHub (для оповещения без видео)
+function defaultGetFrame(camera) {
+  const dIDs = camera.dIDs || [camera.dID];
+  return require('./videoHub.js').getFrameFor(dIDs.includes('*') ? '*' : dIDs[0], camera.id);
+}
+
+// Предел загрузки клипа в Telegram: база + время при худшей скорости канала
+function uploadTimeoutMs(size, minKbit) {
+  return UPLOAD_BASE_MS + Math.ceil((size * 8) / (minKbit * 1000) * 1000);
+}
+
 function sameToken(input, expected) {
   if (!expected) return false;
   const a = crypto.createHash('sha256').update(String(input)).digest();
@@ -125,6 +164,9 @@ function createMotionClipService({
   loadCameraList = loadCameras,
   getTelegram = () => require('./telegramService.js').get(),
   getUsers = defaultGetUsers,
+  getFrame = defaultGetFrame,
+  ffmpegVersion = defaultFfmpegVersion,
+  openFile = (file) => fs.openAsBlob(file, { type: 'video/mp4' }),
   now = Date.now,
 } = {}) {
   let config = null;
@@ -135,10 +177,11 @@ function createMotionClipService({
   const pending = new Set();     // активные задачи (для whenIdle)
   let sweepTimer = null;
   let seq = 0;                   // номер события для строк [VIDEO]
+  const versions = new Map();    // путь ffmpeg -> Promise<старший номер версии | null>
   const stats = {
     clipsKept: 0, clipsExpired: 0,
     events: 0, ignored: 0, started: 0, clipsSent: 0, clipsFailed: 0,
-    tamperAlerts: 0, tamperSent: 0, lastEventAt: null,
+    tamperAlerts: 0, tamperSent: 0, noVideoAlerts: 0, lastEventAt: null,
   };
 
   function init(overrideConfig) {
@@ -184,7 +227,14 @@ function createMotionClipService({
   const checkToken = (token) => Boolean(config?.token) && sameToken(token, config.token);
 
   // ── Запись клипа ────────────────────────────────────────────────────
-  function buildArgs(camera, file) {
+  // Опция таймаута RTSP зависит от версии: в 4.x «-timeout» у RTSP включает режим сервера (ждать входящего
+  // соединения), поэтому там нужна «-stimeout»; в 5+ «-stimeout» убрана, а «-timeout» — таймаут сокета.
+  function rtspTimeoutArgs(major, extra) {
+    if (!config.rtspTimeoutSec || !major || /timeout/.test(extra || '')) return [];
+    return [major >= 5 ? '-timeout' : '-stimeout', String(config.rtspTimeoutSec * 1000000)];
+  }
+
+  function buildArgs(camera, file, major = null) {
     const video = loadVideo();
     const args = ['-hide_banner', '-loglevel', 'error', '-y'];
     const isTest = camera.source === 'test';
@@ -193,6 +243,7 @@ function createMotionClipService({
       args.push('-re', '-f', 'lavfi', '-i', `testsrc2=size=${t.size || '1280x720'}:rate=${t.rate || 10}`);
     } else {
       if (video.ffmpegExtraArgs) args.push(...video.ffmpegExtraArgs.split(/\s+/).filter(Boolean));
+      args.push(...rtspTimeoutArgs(major, video.ffmpegExtraArgs));
       args.push('-rtsp_transport', 'tcp', '-i', camera.source);
     }
     args.push('-t', String(config.seconds), '-map', '0:v:0', '-an');
@@ -205,8 +256,18 @@ function createMotionClipService({
     return { bin: video.ffmpegPath || 'ffmpeg', args };
   }
 
-  function record(camera, file, id = camera.id) {
-    const { bin, args } = buildArgs(camera, file);
+  function ffmpegMajor(bin) {
+    if (!versions.has(bin)) versions.set(bin, ffmpegVersion(bin).catch(() => null));
+    return versions.get(bin);
+  }
+
+  async function record(camera, file, id = camera.id) {
+    const bin = loadVideo().ffmpegPath || 'ffmpeg';
+    const major = camera.source === 'test' ? null : await ffmpegMajor(bin);
+    const { args } = buildArgs(camera, file, major);
+    if (camera.source !== 'test' && config.rtspTimeoutSec && !major) {
+      vlog(id, 'версия ffmpeg не определена — таймаут RTSP не задан, остаётся только общий предел');
+    }
     vlog(id, `запрос видео: ${bin} ${args.map(maskUrl).join(' ')}`);
     return new Promise((resolve, reject) => {
       let child;
@@ -236,7 +297,10 @@ function createMotionClipService({
         running.delete(child);
         if (code === 0) return resolve();
         vlog(id, `ffmpeg завершился с ошибкой code=${code} signal=${signal || 'none'}`);
-        if (timedOut) return reject(new Error(`ffmpeg: нет видео за ${config.seconds + KILL_GRACE_MS / 1000} с (камера не отвечает), остановлен`));
+        if (timedOut) {
+          return reject(Object.assign(new Error(`ffmpeg: нет видео за ${config.seconds + KILL_GRACE_MS / 1000} с (камера не отвечает), остановлен`),
+            { userReason: 'камера не отвечает' }));
+        }
         reject(new Error(`ffmpeg code=${code} signal=${signal || 'none'}: ${maskUrl(errText).trim()}`));
       });
     });
@@ -273,10 +337,11 @@ function createMotionClipService({
 
     const when = new Date(eventTime).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
     const caption = `🚨 <b>Движение: ${escapeHtml(camera.title)}</b>\n🕒 ${escapeHtml(when)} · <i>${escapeHtml(camera.dID)}</i>`;
-    const video = await fsp.readFile(file);
-    vlog(id, `Telegram: отправка ${mb(size)} в ${users.length} чат(ов)`);
+    const video = await openFile(file); // читается с диска при отправке, не целиком в память
+    const timeoutMs = uploadTimeoutMs(size, config.uploadMinKbit);
+    vlog(id, `Telegram: отправка ${mb(size)} из ${file} в ${users.length} чат(ов), предел ${Math.round(timeoutMs / 1000)} с на чат`);
     const started = now();
-    const sent = await telegram.sendVideoToUsers(users, video, { caption, filename: `${camera.id}.mp4`, tag: `${TAG} ${id}` });
+    const sent = await telegram.sendVideoToUsers(users, video, { caption, filename: `${camera.id}.mp4`, tag: `${TAG} ${id}`, timeoutMs });
     vlog(id, `Telegram: доставлено ${sent} из ${users.length} за ${now() - started} мс`);
     return sent;
   }
@@ -368,20 +433,70 @@ function createMotionClipService({
     run();
   }
 
+  // Движение есть, а видео нет: текст со звуком и последний кадр камеры, если он свежий
+  async function sendNoVideo(camera, eventTime, reason, id) {
+    try {
+      const telegram = getTelegram();
+      if (!telegram) return;
+      const users = await getUsers(camera);
+      if (!users.length) return;
+      const when = new Date(eventTime).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
+      const sent = await telegram.sendToUsers(users, {
+        name: camera.dID,
+        payload: {
+          title: `Движение: ${camera.title}`,
+          message: `Видео получить не удалось: ${reason}. ${when}`,
+          severity: 'alarm',
+        },
+      });
+      let frame = null;
+      try { frame = getFrame(camera); } catch { /* нет videoHub */ }
+      const fresh = frame?.jpeg && now() - frame.timestamp <= FRAME_MAX_AGE_MS;
+      if (fresh && telegram.sendPhotosToUsers) {
+        const age = Math.round((now() - frame.timestamp) / 1000);
+        await telegram.sendPhotosToUsers(users, [{ jpeg: frame.jpeg, caption: `${camera.title}: последний кадр (${age} с назад)` }]);
+      }
+      stats.noVideoAlerts++;
+      vlog(id, `оповещение без видео: доставлено ${sent} из ${users.length}, кадр ${fresh ? 'приложен' : 'нет свежего'}`);
+    } catch (e) {
+      logger.logErrorMessage(`${TAG} - ${camera.id}: оповещение без видео: ${e.message}`);
+    }
+  }
+
+  // Порядок: запись во временный файл → проверка → хранилище → отправка из файла хранилища.
+  // Без CLIP_KEEP_DIR отправка идёт из временного файла, затем он удаляется.
   async function processClip(camera, eventTime, id = camera.id) {
     const file = path.join(config.tmpDir, `${camera.id}-${eventTime}-${crypto.randomBytes(3).toString('hex')}.mp4`);
-    let recorded = false;
     let sent = 0;
     let failed = false;
     try {
-      const t0 = now();
-      await record(camera, file, id);
-      const { size } = await fsp.stat(file);
-      vlog(id, `видео получено: ${mb(size)} за ${now() - t0} мс, ${file}`);
-      // ffmpeg иногда завершается с кодом 0, не записав ни кадра (поток без видео, обрыв RTSP)
-      if (size === 0) throw new Error('ffmpeg создал пустой файл');
-      recorded = true; // клип записан: сохраняется независимо от результата отправки в Telegram
-      sent = await send(camera, file, eventTime, size, id);
+      let size;
+      try {
+        const t0 = now();
+        await record(camera, file, id);
+        size = (await fsp.stat(file)).size;
+        vlog(id, `видео получено: ${mb(size)} за ${now() - t0} мс, ${file}`);
+        // ffmpeg иногда завершается с кодом 0, не записав ни кадра (поток без видео, обрыв RTSP)
+        if (size === 0) throw Object.assign(new Error('ffmpeg создал пустой файл'), { userReason: 'камера не отдала ни одного кадра' });
+      } catch (e) {
+        e.noVideo = true;
+        throw e;
+      }
+
+      let clip = file;
+      if (config.keepDir) {
+        try {
+          clip = await keepClip(camera, file, eventTime);
+          vlog(id, `сохранено на диск: ${clip}`);
+        } catch (e) {
+          logger.logErrorMessage(`${TAG} - ${camera.id}: сохранение клипа: ${e.message}`);
+          vlog(id, `сохранить не удалось (${e.message}) — отправка из временного файла`);
+        }
+      } else {
+        vlog(id, 'на диск не сохраняется (CLIP_KEEP_DIR не задан)');
+      }
+
+      sent = await send(camera, clip, eventTime, size, id);
       stats.clipsSent += sent;
       logger.logInfoMessage(`${TAG} - ${camera.id}: клип отправлен, чатов ${sent}`);
     } catch (e) {
@@ -389,15 +504,9 @@ function createMotionClipService({
       stats.clipsFailed++;
       vlog(id, `ошибка: ${e.message}`);
       logger.logErrorMessage(`${TAG} - ${camera.id}: ${e.message}`);
+      if (e.noVideo) await sendNoVideo(camera, eventTime, e.userReason || 'камера не отвечает или недоступна', id);
     } finally {
-      if (recorded && config.keepDir) {
-        await keepClip(camera, file, eventTime)
-          .then((dest) => vlog(id, `сохранено на диск: ${dest}`))
-          .catch((e) => logger.logErrorMessage(`${TAG} - ${camera.id}: сохранение клипа: ${e.message}`));
-      } else if (recorded) {
-        vlog(id, 'на диск не сохраняется (CLIP_KEEP_DIR не задан)');
-      }
-      await fsp.unlink(file).catch(() => {}); // временный файл не остаётся ни при каких исходах
+      await fsp.unlink(file).catch(() => {}); // временный файл не остаётся ни при каких исходах (после rename его уже нет)
       vlog(id, `итог: ${failed ? 'ошибка' : `чатов ${sent}`}, всего ${now() - eventTime} мс`);
     }
   }
@@ -576,3 +685,5 @@ module.exports.createMotionClipService = createMotionClipService;
 module.exports.createCameraEventsRouter = createCameraEventsRouter;
 module.exports.parseCameraEvent = parseCameraEvent;
 module.exports.loadClipConfig = loadClipConfig;
+module.exports.parseFfmpegMajor = parseFfmpegMajor;
+module.exports.uploadTimeoutMs = uploadTimeoutMs;
