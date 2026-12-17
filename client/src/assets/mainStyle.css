@@ -124,37 +124,55 @@ body,
   background-repeat: no-repeat;
   background-attachment: fixed;
 }
-/* --- ТЕМЫ ФОНА для .app --- */
+/* --- ТЕМЫ ФОНА для .app ---
+   Прозрачность плашек — своя у каждой темы: --glass (плашки датчиков, «Профиль», «Настройки», поля входа)
+   и --glass-strong (выбранная плашка, кнопки, вкладки). Последнее число в rgba — непрозрачность:
+   0 — плашка прозрачная, 1 — сплошная. Значения по умолчанию — в :root (раздел переменных).
+   Действуют внутри .app (MainView, страница входа); всплывающие окна вне .app берут значения из :root. */
 .app.bg-theme--default {
+  --glass: rgba(120, 120, 128, 0.34);
+  --glass-strong: rgba(120, 120, 128, 0.5);
   background-image: var(--background-color, 0.6);
 }
 .app.bg-theme--color {
+  --glass: rgba(120, 120, 128, 0.34);
+  --glass-strong: rgba(120, 120, 128, 0.5);
   background-image: none; /* Убираем картинку */
   background-color: var(--custom-bg-color, #1E1E31); /* Берем цвет из переменной */
 }
 .app.bg-theme--field {
+  --glass: rgba(120, 120, 128, 0.34);
+  --glass-strong: rgba(120, 120, 128, 0.5);
   background-image:
     linear-gradient(rgba(30, 30, 49, 0.02), rgba(30, 30, 49, 0.01)),
     url('~@/assets/bg-field.webp');
 }
 
 .app.bg-theme--night {
+  --glass: rgba(120, 120, 128, 0.34);
+  --glass-strong: rgba(120, 120, 128, 0.5);
   background-image:
     linear-gradient(rgba(10, 14, 30, 0.3), rgba(10, 14, 30, 0.2)),
     url('~@/assets/bg-night.webp');
 }
 
 .app.bg-theme--forest {
+  --glass: rgba(120, 120, 128, 0.34);
+  --glass-strong: rgba(120, 120, 128, 0.5);
   background-image:
     linear-gradient(rgba(20, 40, 30, 0.2), rgba(20, 40, 30, 0.1)),
     url('~@/assets/bg-forest.webp');
 }
 .app.bg-theme--city {
+  --glass: rgba(120, 120, 128, 0.34);
+  --glass-strong: rgba(120, 120, 128, 0.5);
   background-image:
     linear-gradient(rgba(20, 40, 30, 0.3), rgba(20, 40, 30, 0.15)),
     url('~@/assets/bg-city.webp');
 }
 .app.bg-theme--ocean {
+  --glass: rgba(120, 120, 128, 0.34);
+  --glass-strong: rgba(120, 120, 128, 0.5);
   background-image:
     linear-gradient(rgba(10, 30, 50, 0.25), rgba(10, 30, 50, 0.1)),
     url('~@/assets/bg-ocean.webp');
@@ -1363,6 +1381,32 @@ form button {
 form button:active {
   background-color: var(--orange);
 }
+
+/* Страница входа (AppLogin): шапка как у экранов MainView, форма — в плашке .settings-group.
+   Правила .login-form перекрывают общие правила form выше (фон, отступы, фиолетовая кнопка). */
+.header-spacer { visibility: hidden; width: 24px; height: 24px; }
+.login-container { max-width: 420px; padding-top: 2rem; }
+.login-card { margin-bottom: 0.8rem; }
+.login-form { max-width: 100%; margin: 0; padding: 0; gap: 1rem; border-radius: 0; background: transparent; }
+/* Подпись над полем на любой ширине: перекрывает «подпись слева» общих правил form label/input в @media */
+.login-form .login-field { display: flex; flex-direction: column; gap: 0.35rem; flex: none; text-align: left; }
+.login-field span { font-size: 0.9rem; opacity: 0.75; }
+.login-form input {
+  flex: none;
+  color: var(--light_font);
+  background: var(--glass);
+  border: 1px solid var(--glass-strong);
+  border-radius: 0.8rem;
+  padding: 0.75rem 0.9rem;
+}
+.login-form input::placeholder { color: var(--light_font); opacity: 0.45; }
+.login-form input:focus { border: 1px solid var(--orange); }
+.login-form .login-submit { align-self: stretch; margin-top: 0.4rem; padding: 0.75rem 1.4rem; }
+/* .login-card — для веса селектора: public/style.css задаёт всем .error padding 2rem и центрирование */
+.login-card .login-error { color: var(--red); margin: 0.9rem 0 0; padding: 0; text-align: left; }
+.login-status { text-align: left; }
+.login-status { margin: 0.9rem 0 0; font-size: 0.85rem; opacity: 0.8; }
+.login-version { text-align: center; font-size: 0.8rem; opacity: 0.5; margin: 0; font-family: monospace; }
 
 /* Смена пароля */
 .change-password {

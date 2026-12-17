@@ -17,7 +17,10 @@ function setup({ connected = true, login, mustChangePassword = false } = {}) {
   });
   const $store = {
     dispatch,
-    getters: { 'websocket/isConnected': connected, 'auth/mustChangePassword': mustChangePassword },
+    getters: {
+      'websocket/isConnected': connected, 'auth/mustChangePassword': mustChangePassword,
+      'appearance/bgThemeClass': 'bg-theme--night', 'appearance/customColor': '#123456',
+    },
   };
   const $router = { push: jest.fn() };
   const wrapper = mount(AppLogin, {
@@ -41,7 +44,11 @@ describe('AppLogin', () => {
 
   test('форма: заголовок, логин, пароль, кнопка «Вход»', () => {
     const { wrapper } = setup();
-    expect(wrapper.find('h1').text()).toBe('Авторизация');
+    expect(wrapper.find('.header-center h2').text()).toBe('Авторизация');
+    expect(wrapper.find('h1').text()).toBe('Вход в систему');
+    expect(wrapper.find('.settings-group form.login-form').exists()).toBe(true);
+    expect(wrapper.find('[data-test="login-status"]').text()).toBe('сервер на связи');
+    expect(wrapper.find('.app.login-page').classes()).toContain('bg-theme--night'); // тема фона, как в MainView
     expect(wrapper.find('input[type="text"]').attributes('placeholder')).toBe('Имя пользователя');
     expect(wrapper.find('input[type="password"]').attributes('placeholder')).toBe('Пароль');
     expect(wrapper.find('button[type="submit"]').text()).toBe('Вход');
