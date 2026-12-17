@@ -62,7 +62,7 @@ function setup({
     token: 'tok', eventTypes: ['vmd'], tamperTypes: ['shelteralarm'], tamperCooldownSec: 300,
     seconds: 3, cooldownSec, maxParallel: 2, transcode: false,
     tmpDir: path.join(dir, 'tmp'), keepDir: keep ? path.join(dir, 'keep') : '',
-    keepDays: 7, keepMaxMb: 0, keepSweepMin: 60, maxMb: 49, rtspTimeoutSec: 10, uploadMinKbit: 1000,
+    keepDays: 7, keepMaxMb: 0, keepSweepMin: 60, maxMb: 49, rtspTimeoutSec: 10, uploadMinKbit: 500,
   });
   return { service, calls, tg, dir, opened };
 }
@@ -94,7 +94,7 @@ describe('motionClipService', () => {
     expect(video.size).toBe(2048);
     expect(opts.filename).toBe('cam01.mp4');
     expect(opts.tag).toMatch(/cam01#1$/);
-    expect(opts.timeoutMs).toBe(uploadTimeoutMs(2048, 1000));
+    expect(opts.timeoutMs).toBe(uploadTimeoutMs(2048, 500));
     expect(opened[0]).toContain(path.join(dir, 'keep', 'cam01'));
     expect(fs.readdirSync(path.join(dir, 'tmp'))).toEqual([]);
     const days = fs.readdirSync(path.join(dir, 'keep', 'cam01'));
@@ -259,10 +259,13 @@ describe('motionClipService', () => {
   });
 
   test('uploadTimeoutMs растёт с размером клипа', () => {
-    expect(uploadTimeoutMs(0, 1000)).toBe(60000);
-    expect(uploadTimeoutMs(1250000, 1000)).toBe(70000);           // 10 Мбит при 1 Мбит/с — 10 с
-    expect(uploadTimeoutMs(49 * 1048576, 1000)).toBeGreaterThan(400000);
-    expect(uploadTimeoutMs(49 * 1048576, 512)).toBeGreaterThan(uploadTimeoutMs(49 * 1048576, 1000));
+    expect(uploadTimeoutMs(0, 500)).toBe(120000);
+    expect(uploadTimeoutMs(1250000, 500)).toBe(140000);           // 10 Мбит при 500 кбит/с — 20 с
+    expect(uploadTimeoutMs(49 * 1048576, 500)).toBeGreaterThan(900000);
+    expect(uploadTimeoutMs(49 * 1048576, 250)).toBeGreaterThan(uploadTimeoutMs(49 * 1048576, 500));
+    // Значения по умолчанию из conf.env
+    const { loadClipConfig } = require('../../services/motionClipService');
+    expect(loadClipConfig({}).uploadMinKbit).toBe(500);
   });
 
   test('пустой файл от ffmpeg — ошибка, а не пустой клип в хранилище', async () => {

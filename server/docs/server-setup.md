@@ -81,7 +81,7 @@ CLIP_MAX_PARALLEL=2
 CLIP_TRANSCODE=false             # true, если камера отдаёт H.265
 CLIP_TMP_DIR=./tmp/motion-clips  # не совпадает с VIDEO_TMP_DIR
 CLIP_RTSP_TIMEOUT_SEC=10         # камера молчит N с — вместо клипа текст «видео получить не удалось»
-CLIP_UPLOAD_MIN_KBIT=1000        # худшая скорость отдачи, кбит/с; от неё считается предел загрузки в Telegram
+CLIP_UPLOAD_MIN_KBIT=500         # худшая скорость отдачи, кбит/с; предел загрузки в Telegram = 120 с + размер / скорость
 ```
 
 После правки `.env` перезапустите сервер.

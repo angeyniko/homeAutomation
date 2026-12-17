@@ -33,8 +33,8 @@
 //   CLIP_KEEP_SWEEP_MIN         — как часто чистить хранилище, минут (по умолчанию 60)
 //   CLIP_RTSP_TIMEOUT_SEC       — камера не отвечает столько секунд — ffmpeg прекращает попытку (по умолчанию 10, 0 — выкл.).
 //                                 Опция ffmpeg выбирается по версии: 4.x — -stimeout, 5+ — -timeout
-//   CLIP_UPLOAD_MIN_KBIT        — худшая ожидаемая скорость отдачи в интернет, кбит/с (по умолчанию 1000): от неё и
-//                                 размера клипа считается предел загрузки в Telegram — 60 с + размер / скорость
+//   CLIP_UPLOAD_MIN_KBIT        — худшая ожидаемая скорость отдачи в интернет, кбит/с (по умолчанию 500): от неё и
+//                                 размера клипа считается предел загрузки в Telegram — 120 с + размер / скорость
 //
 // Клип сначала сохраняется на диск (CLIP_KEEP_DIR), затем отправляется прямо из файла — в память целиком не читается.
 // Камера не отдала видео (RTSP недоступен, завис, пустой файл) — подписчикам уходит текстовое оповещение
@@ -43,7 +43,7 @@
 // Отладка: LOG_LEVEL=dev_video — в лог идут только строки [VIDEO] этого сервиса по этапам:
 // приём → решение → ffmpeg (запуск/завершение) → клип (размер) → получатели → Telegram (по чатам) →
 // хранилище → итог. У каждого события свой номер <камера>#<n>, по нему строки одного события
-// находятся grep'ом: journalctl -u myhome | grep 'cam01#12'.
+// находятся grep'ом: journalctl -u myhome-server | grep 'cam01#12'.
 'use strict';
 
 const { spawn: nodeSpawn, execFile } = require('child_process');
@@ -61,7 +61,7 @@ const TAG = '[motionClipService]';
 const HEAD_BYTES = 64 * 1024;       // событие — в начале тела; картинку из multipart читать не нужно
 const TELEGRAM_LIMIT_MB = 49;       // Bot API: файл до 50 МБ
 const KILL_GRACE_MS = 30000;        // запас на подключение к RTSP сверх длины клипа
-const UPLOAD_BASE_MS = 60000;       // к расчётному времени загрузки клипа в Telegram
+const UPLOAD_BASE_MS = 120000;      // к расчётному времени загрузки клипа в Telegram (запас на медленный канал)
 const FRAME_MAX_AGE_MS = 120000;    // кадр для оповещения без видео не старше
 
 const mb = (bytes) => `${(bytes / 1048576).toFixed(2)} МБ`;
@@ -92,7 +92,7 @@ function loadClipConfig(env = process.env) {
     keepMaxMb: int(env.CLIP_KEEP_MAX_MB, 0, 0),
     keepSweepMin: int(env.CLIP_KEEP_SWEEP_MIN, 60, 1),
     rtspTimeoutSec: int(env.CLIP_RTSP_TIMEOUT_SEC, 10, 0, 120),
-    uploadMinKbit: int(env.CLIP_UPLOAD_MIN_KBIT, 1000, 64),
+    uploadMinKbit: int(env.CLIP_UPLOAD_MIN_KBIT, 500, 64),
     maxMb: TELEGRAM_LIMIT_MB,
   };
 }

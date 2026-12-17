@@ -279,6 +279,7 @@ mosquitto_pub -h 127.0.0.1 -u nodered -P 'пароль' -t test/hello -m 1     #
    | `MODBUS_ENABLED`, `MODBUS_RTU_ENABLED` | `false`, если нет Modbus | [docs/modbus-tcp.md](server/docs/modbus-tcp.md), [docs/modbus-rtu.md](server/docs/modbus-rtu.md) |
    | `VIDEO_ENABLED`, `VIDEO_MOCK_CAMERAS` | `false` / `0`, если нет камер | [docs/cameras.md](server/docs/cameras.md) |
    | `TELEGRAM_ENABLED` | `false`, пока бот не настроен | [docs/telegram.md](server/docs/telegram.md) |
+   | `CAMERA_EVENT_TOKEN` | `openssl rand -hex 16`; пусто — клипы по движению выключены | видео по событию камеры — ниже, «Камеры: клип по движению» |
 
    Пути `DATA_DIR='./.configData'` и `USERS_FILE=./data/users.enc` оставьте как есть: они внутри каталога
    сервера, то есть на `/serve`. `conf.env`, `data/`, `.configData/` в git не попадают, `git pull` их не трогает.
@@ -299,6 +300,25 @@ mosquitto_pub -h 127.0.0.1 -u nodered -P 'пароль' -t test/hello -m 1     #
    ```
    Уровни: `1` — просмотр, `2` — управление, `3` — администратор объекта (меню «Устройства»).
    После создания пользователей **удалите** `DEFAULT_USER_PASSWORD` из `conf.env` или замените на случайный.
+
+**Камеры: клип по движению** (если есть камеры и Telegram). Камера при движении шлёт событие на сервер, сервер
+пишет клип ffmpeg'ом, сохраняет на диск и отправляет подписчикам в Telegram. Настройка камеры —
+[server/docs/camera-setup.md](server/docs/camera-setup.md), список камер — [server/docs/cameras.md](server/docs/cameras.md).
+В `conf.env`:
+
+| Параметр | Значение | Зачем |
+|---|---|---|
+| `CAMERA_EVENT_TOKEN` | `openssl rand -hex 16` | секрет в адресе, который вводится в камере |
+| `CLIP_TMP_DIR` | `./tmp/motion-clips` (по умолчанию, на `/serve`) | временные файлы записи |
+| `CLIP_KEEP_DIR` | например `/serve/clips` | клипы хранятся здесь и отправляются из файла; пусто — удаляются после отправки |
+| `CLIP_KEEP_DAYS`, `CLIP_KEEP_MAX_MB` | `7`, `2048` | срок и объём хранилища клипов |
+| `CLIP_RTSP_TIMEOUT_SEC` | `10` | камера молчит столько секунд — вместо клипа приходит «видео получить не удалось» с последним кадром |
+| `CLIP_UPLOAD_MIN_KBIT` | `500` (медленный интернет) | предел загрузки клипа в Telegram = 120 с + размер / скорость; клипы не успевают уйти — уменьшите |
+| `CLIP_TRANSCODE` | `true`, если камера отдаёт H.265 | Telegram воспроизводит только H.264 (грузит процессор) |
+
+Проверьте версию ffmpeg: `ffmpeg -version` — таймаут камеры подбирается по ней (4.x и 5+). Отладка цепочки:
+`LOG_LEVEL=dev_video` — в журнале строки `[VIDEO]` по каждому этапу ([camera-setup.md, раздел 6](server/docs/camera-setup.md#6-проверка));
+после отладки верните `info`.
 
 **Проверка:**
 ```sh
