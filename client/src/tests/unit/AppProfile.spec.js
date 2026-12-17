@@ -48,7 +48,7 @@ describe('AppProfile', () => {
   test('плашки в стиле «Настроек»: учётная запись, объект, подключение, Telegram', async () => {
     const { w } = mountProfile();
     await flushPromises();
-    expect(w.find('.profile-page .settings-container').exists()).toBe(true);
+    expect(w.find('.settings-page .settings-container').exists()).toBe(true);
     expect(w.findAll('.settings-group-title').map((t) => t.text())).toEqual(['Учётная запись', 'Объект', 'Подключение', 'Telegram']);
     expect(text(w, 'username')).toBe('ivan');
     expect(text(w, 'display-name')).toBe('Иван');

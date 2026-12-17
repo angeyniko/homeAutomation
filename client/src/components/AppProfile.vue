@@ -5,7 +5,7 @@
      Подробные данные (имя, email, последний вход, Telegram) — запрос auth/profile; пока ответа нет
      или сервер недоступен, показываются данные сессии (логин, уровень, dID). -->
 <template>
-  <div class="profile-page">
+  <div class="settings-page">
     <div class="settings-container">
 
         <!-- Учётная запись -->

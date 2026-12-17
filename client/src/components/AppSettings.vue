@@ -1,24 +1,9 @@
 <!-- components/AppSettings.vue -->
+<!-- «Настройки» (/preferences, уровень 1): версия, тема оформления, режим устройства — настройки этого браузера.
+     Страница внутри каркаса MainView: шапка общая, заголовок — meta.title маршрута, как у «Профиля» и «Сообщений». -->
 <template>
-  <div class="app-settings-page">
-    <header class="header">
-      <div class="header-top">
-        <div class="icon" @click="goBack">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="19" y1="12" x2="5" y2="12"></line>
-            <polyline points="12 19 5 12 12 5"></polyline>
-          </svg>
-        </div>
-        <div class="header-center">
-          <h2>Настройки</h2>
-        </div>
-        <div class="icon" style="visibility: hidden;"></div>
-      </div>
-      <p class="header-divider"></p>
-    </header>
-
-    <div class="body">
-      <div class="settings-container">
+  <div class="settings-page">
+    <div class="settings-container">
 
         <!-- Блок: Версия сборки (vue.config.js: appVersion из package.json + коммит) -->
         <div class="settings-group settings-version" data-test="version">
@@ -89,7 +74,6 @@
         </div>
 
       </div>
-    </div>
   </div>
 </template>
 
@@ -137,10 +121,6 @@ export default {
 
     updateDeviceMode(mode) {
       this.setDeviceMode(mode);
-    },
-
-    goBack() {
-      this.$router.push('/');
     },
   },
 };

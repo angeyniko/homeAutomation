@@ -120,7 +120,7 @@
 | `/scenarios/new?template=<ключ>` | `ScenarioNew` | `ScenarioEditor` (`template`) | `requiredLevel: 2` |
 | `/scenarios/:id` | `ScenarioEditor` | `ScenarioEditor` (`scenarioId`) | `requiredLevel: 2` |
 | `/profile` | `AppProfile` | `AppProfile` (учётная запись, объект, подключение, Telegram, выход) | `requiredLevel: 1`, `title: 'Профиль'` |
-| `/preferences` | `AppSettings` | `AppSettings` (тема фона, режим устройства) | `requiredLevel: 2` |
+| `/preferences` | `AppSettings` | `AppSettings` (версия, тема фона, режим устройства) | `requiredLevel: 1`, `title: 'Настройки'` |
 | `/login` | `Login` | `AppLogin` | `public` |
 | `/access-denied` | `AccessDenied` | `AccessDenied` | — |
 | `/:pathMatch(.*)*` | — | redirect `/` | — |
@@ -209,7 +209,8 @@
 ## Известные расхождения
 - Нет экрана смены пароля: маршрута `/change-password` и `ChangePassword.vue` нет, гард `mustChangePassword` не проверяет, сервер тоже не принуждает.
 - Не реализованы возможности сервера: оповещения (`type: 'message'`, `get/messages`), правка профиля (`updateProfile`), Telegram (`telegramLinkCode`, `telegramUnlink`). Чтение профиля (`auth/profile`) — страница `/profile` (`auth/fetchProfile`).
-- Страницы внутри каркаса `MainView` своей шапки не рисуют: заголовок общей шапки — `meta.title` маршрута (`/messages`, `/profile`). Исключение — `AppSettings` (`/preferences`): у неё ещё своя шапка «Настройки» под общей.
+- Страницы внутри каркаса `MainView` своей шапки не рисуют: заголовок общей шапки — `meta.title` маршрута (`/messages`, `/profile`, `/preferences`). Страницы с плашками — корень `.settings-page` → `.settings-container` → `.settings-group`.
+- Пункты меню шапки и уровни маршрутов совпадают: пункт, видный всем, ведёт на страницу уровня 1.
 - `refreshError` с `TOKEN_REVOKED` не разлогинивает: `refresh` повторяется раз в минуту.
 - Не используются: `MainSetpoint.vue`, `utils/transformConfigs.js`, `myhome_config.js`.
 - Отложенные мажорные обновления: Jest 30 и Babel 8 (последний `@vue/vue3-jest` 29.x требует Jest 29 и Babel 7), ESLint 9+ (нужен flat-конфиг вместо `eslintConfig`; Vue CLI 5 рассчитан на ESLint 7–8), `vue-router` 5 (новая мажорная версия: переносить отдельно с проверкой гарда `next()`).

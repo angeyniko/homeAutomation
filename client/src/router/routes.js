@@ -101,10 +101,11 @@ const routes = [
         meta: { requiresAuth: true, requiredLevel: 1, title: 'Профиль' },
       },
       {
+        // Настройки этого браузера (тема, режим устройства) и версия — каждому вошедшему (пункт меню виден всем)
         path: 'preferences',
         name: 'AppSettings',
         component: () => import('@/components/AppSettings.vue'),
-        meta: { requiresAuth: true, requiredLevel: 2 },
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Настройки' },
       },
     ],
   },

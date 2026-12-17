@@ -19,6 +19,15 @@ function mountSettings(serverVersion = null) {
   return mount(AppSettings, { global: { plugins: [store], mocks: { $store: store, $router: { back: jest.fn(), push: jest.fn() } } } });
 }
 
+describe('AppSettings: вид', () => {
+  test('своей шапки нет (общая шапка MainView), плашки в .settings-page', () => {
+    const w = mountSettings();
+    expect(w.find('.settings-page .settings-container').exists()).toBe(true);
+    expect(w.find('header').exists()).toBe(false);
+    expect(w.find('.header-top').exists()).toBe(false);
+  });
+});
+
 describe('AppSettings: версия', () => {
   test('версия и сборка — первая плашка, перед «Темой оформления»', () => {
     const w = mountSettings();

@@ -61,7 +61,7 @@ describe('Router — конфигурация маршрутов', () => {
   test.each([
     { name: 'AppProfile',        path: '/profile',               requiredLevel: 1 },
     { name: 'DashboardSettings', path: '/settings/schedules',    requiredLevel: 2 },
-    { name: 'AppSettings',       path: '/preferences',           requiredLevel: 2 },
+    { name: 'AppSettings',       path: '/preferences',           requiredLevel: 1 },
     { name: 'Scenarios',         path: '/scenarios',             requiredLevel: 2 },
     { name: 'ScenarioNew',       path: '/scenarios/new',         requiredLevel: 2 },
     { name: 'ScenarioEditor',    path: '/scenarios/sc_1',        requiredLevel: 2 },
@@ -94,10 +94,12 @@ describe('Главный экран — дочерние маршруты', () =
     expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'ScenarioNew', 'ScenarioEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'Messages', 'AppProfile', 'AppSettings']);
   });
 
-  test('профиль — внутри основного каркаса, заголовок шапки «Профиль»', () => {
+  test('профиль и настройки — внутри основного каркаса, заголовок шапки из meta.title', () => {
     const profile = shell().children.find(c => c.name === 'AppProfile');
     expect(profile.path).toBe('profile');
     expect(profile.meta).toMatchObject({ requiredLevel: 1, title: 'Профиль' });
+    const settings = shell().children.find(c => c.name === 'AppSettings');
+    expect(settings.meta).toMatchObject({ requiredLevel: 1, title: 'Настройки' });
   });
 
   test('DashboardSettings передаёт тип настроек из адреса в prop setting_Type', () => {
