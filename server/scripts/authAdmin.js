@@ -25,7 +25,7 @@ async function main() {
       for (const u of users) {
         console.log(
           `  [${u.id}] ${u.username}  level=${u.permissionLevel}  dID=${u.dID}  ` +
-          `disabled=${!!u.disabled}  mustChange=${!!u.mustChangePassword}  telegram=${u.telegram?.chatId ? 'yes' : 'no'}`
+          `disabled=${!!u.disabled}  mustChange=${!!u.mustChangePassword}  default=${u.defaultPassword ? 'yes' : 'no'}  telegram=${u.telegram?.chatId ? 'yes' : 'no'}`
         );
       }
       console.log('Источники данных:');
@@ -52,6 +52,15 @@ async function main() {
         username, password, parseInt(level, 10), dID, sourceName || dID
       );
       console.log('OK. Создан пользователь:', res.user);
+      break;
+    }
+
+    case 'resetPassword': {
+      const [username] = args;
+      if (!username) throw new Error('usage: resetPassword <username>');
+      const u = await userStore.resetPassword(username);
+      console.log(`OK. Пароль "${u.username}" сброшен к паролю по умолчанию; при входе потребуется задать свой.`);
+      console.log('Все прежние JWT этого пользователя отозваны (tokenVersion++).');
       break;
     }
 
@@ -168,7 +177,8 @@ async function main() {
         'Usage:',
         '  node scripts/authAdmin.js list',
         '  node scripts/authAdmin.js show <username>',
-        '  node scripts/authAdmin.js setPassword <username> <newPassword>',
+        '  node scripts/authAdmin.js setPassword <username> <newPassword>   (он же — пароль по умолчанию)',
+        '  node scripts/authAdmin.js resetPassword <username>              (вернуть к паролю по умолчанию)',
         '  node scripts/authAdmin.js setDID <username> <newDID> [sourceName]',
         '  node scripts/authAdmin.js createUser <username> <password> <level> [dID] [sourceName]',
         '  node scripts/authAdmin.js bump <username>',

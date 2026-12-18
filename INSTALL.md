@@ -304,10 +304,14 @@ mosquitto_pub -h 127.0.0.1 -u nodered -P 'пароль' -t test/hello -m 1     #
    ```sh
    sudo -u myhome node scripts/authAdmin.js list
    sudo -u myhome node scripts/authAdmin.js createUser ivan 'Пароль-12345' 2 igumen
-   sudo -u myhome node scripts/authAdmin.js setPassword ivan 'Новый-пароль'
+   sudo -u myhome node scripts/authAdmin.js setPassword ivan 'Новый-пароль'   # он же — пароль по умолчанию
+   sudo -u myhome node scripts/authAdmin.js resetPassword ivan                 # забыл пароль: вернуть пароль по умолчанию
    ```
    Уровни: `1` — просмотр, `2` — управление, `3` — администратор объекта (меню «Устройства»).
    Свой пароль пользователь меняет в приложении: «Профиль» → «Сменить пароль» (`/app/change-password`).
+   Пароль, заданный администратором (`createUser`, `setPassword`), — пароль по умолчанию: `resetPassword` удаляет пароль,
+   заданный пользователем, и возвращает его; при входе приложение попросит задать свой. У пользователей, сменивших
+   пароль до этой версии, пароля по умолчанию нет (`list` → `default=no`) — им задайте новый через `setPassword`.
    После создания пользователей **удалите** `DEFAULT_USER_PASSWORD` из `conf.env` или замените на случайный.
 
 **Камеры: клип по движению** (если есть камеры и Telegram). Камера при движении шлёт событие на сервер, сервер

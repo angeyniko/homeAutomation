@@ -448,9 +448,12 @@ const handlePost = async (clientId, data) => {
 
     case 'resetUserPassword': {
       try {
+        // newPassword — новый пароль по умолчанию; без него — сброс к уже заданному паролю по умолчанию
         const { username, newPassword } = pay;
-        if (!username || !newPassword) throw new Error('Отсутствуют username/newPassword');
-        const user = await userStore.setPassword(username, newPassword, { mustChange: true });
+        if (!username) throw new Error('Отсутствует username');
+        const user = newPassword
+          ? await userStore.setPassword(username, newPassword, { mustChange: true })
+          : await userStore.resetPassword(username);
         auth.invalidateUserSessions(username);
         sendResponse('resetUserPasswordSuccess', { user });
       } catch (e) {

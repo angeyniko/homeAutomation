@@ -166,6 +166,7 @@
 - Уровень 1 — просмотр и управление: `get` `config`, `statistics`, `messages`, `videoCameras`, `videoSnapshot`, `notification`, `notificationStatus`, `notificationSnapshot`; `post` `setpoints`, `system`, `sensors`, `wsConnect`, `videoSubscribe`. Уведомления получают все пользователи `dID`.
 - Уровень 2 — настройки: `get` `schedules`, `scenarios`; `post` `notification` (создание, правка, удаление уведомлений), `scenarios` (сценарии автоматизации), `add/del/update` расписаний и статистики.
 - Уровень 3 — администратор: `get/videoStatus`; `post` `createUser`, `linkUserToDataSource`, `userConfigRequest`, `userConfigEdit`, `resetUserPassword`, `deleteUser`.
+- Пароль по умолчанию (`defaultPassword` в записи пользователя, наружу — только `hasDefaultPassword`): пароль, заданный администратором (`createUser`, `authAdmin setPassword`, `resetUserPassword` с `newPassword`; у первого пользователя — `DEFAULT_USER_PASSWORD`). Свой пароль (`auth/changePassword`) его не меняет. `resetUserPassword` без `newPassword` (и `authAdmin resetPassword`) удаляет пароль пользователя, возвращает пароль по умолчанию, ставит `mustChangePassword` и отзывает сессии; нет пароля по умолчанию — ошибка `NO_DEFAULT_PASSWORD`.
 - Неизвестный `request` получает `_default` своего типа (уровень 1). Для запросов, влияющих на безопасность, всегда задавать уровень явно.
 
 ### Правила разработки WebSocket-обмена

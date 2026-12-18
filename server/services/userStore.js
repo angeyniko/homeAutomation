@@ -145,6 +145,12 @@ function normalizeUser(u) {
     u.updatedAt = u.createdAt;
     changed = true;
   }
+  // Пароль по умолчанию у старых записей: если пользователь свой пароль ещё не задавал
+  // (mustChangePassword) — текущий и есть заданный администратором; иначе неизвестен (null)
+  if (u.defaultPassword === undefined) {
+    u.defaultPassword = u.mustChangePassword ? u.password : null;
+    changed = true;
+  }
   if (!u.telegram || typeof u.telegram !== 'object') {
     u.telegram = emptyTelegram();
     changed = true;
@@ -187,6 +193,7 @@ function newUserRecord({ id, username, hash, level, did, source, email, displayN
     uid: crypto.randomUUID(),
     username,
     password: hash,
+    defaultPassword: hash, // пароль, заданный администратором; сброс возвращает к нему (resetPassword)
     email: email || null,
     displayName: displayName || null,
     permissionLevel: level,
@@ -286,6 +293,7 @@ function toPublic(u) {
     dataSourceName: u.dataSourceName,
     disabled: Boolean(u.disabled),
     mustChangePassword: Boolean(u.mustChangePassword),
+    hasDefaultPassword: Boolean(u.defaultPassword),
     telegram: {
       linked: Boolean(u.telegram?.chatId),
       username: u.telegram?.username || null,
@@ -519,14 +527,37 @@ async function linkUserToDataSource(userId, dataSourceId) {
   });
 }
 
+// Пароль задаёт администратор (authAdmin setPassword, запрос resetUserPassword с newPassword):
+// он же становится паролем по умолчанию. Свой пароль пользователь меняет через changePassword —
+// пароль по умолчанию при этом не трогается.
 async function setPassword(username, newPassword, { mustChange = false } = {}) {
   checkPasswordPolicy(newPassword);
   const hash = await passwords.hash(newPassword, cfg.BCRYPT_ROUNDS);
   return mutate((data) => {
     const u = findIn(data, username);
     u.password = hash;
+    u.defaultPassword = hash;
     u.tokenVersion = (u.tokenVersion || 0) + 1;
     if (mustChange) u.mustChangePassword = true;
+    u.updatedAt = nowIso();
+    return toPublic(u);
+  });
+}
+
+// Сброс пароля: пароль, заданный пользователем, удаляется — остаётся пароль по умолчанию
+// (заданный администратором). При следующем входе приложение попросит задать свой
+// (mustChangePassword); все сессии пользователя отзываются (tokenVersion++).
+async function resetPassword(username) {
+  return mutate((data) => {
+    const u = findIn(data, username);
+    if (!u.defaultPassword) {
+      throw authError('NO_DEFAULT_PASSWORD',
+        `У пользователя "${u.username}" нет пароля по умолчанию — задайте новый: ` +
+        `authAdmin setPassword ${u.username} <пароль> (или resetUserPassword с newPassword)`);
+    }
+    u.password = u.defaultPassword;
+    u.mustChangePassword = true;
+    u.tokenVersion = (u.tokenVersion || 0) + 1;
     u.updatedAt = nowIso();
     return toPublic(u);
   });
@@ -682,6 +713,7 @@ module.exports = {
   registerUser,
   changePassword,
   setPassword,
+  resetPassword,
   bumpTokenVersion,
   changeUserDID,
   linkUserToDataSource,

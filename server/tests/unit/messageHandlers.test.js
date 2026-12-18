@@ -5,6 +5,7 @@ jest.mock('../../services/userStore', () => ({
   updateOwnProfile: jest.fn(),
   clearTelegram: jest.fn(),
   setPassword: jest.fn(),
+  resetPassword: jest.fn(),
   deleteUser: jest.fn(),
   linkUserToDataSource: jest.fn(),
   listUsers: jest.fn(),
@@ -129,6 +130,22 @@ describe('handlePost: пользователи', () => {
     expect(userStore.setPassword).toHaveBeenCalledWith('ivan', 'newlongpassword', { mustChange: true });
     expect(auth.invalidateUserSessions).toHaveBeenCalledWith('ivan');
     expect(JSON.stringify(sent('resetUserPasswordSuccess')[5])).not.toContain('newlongpassword');
+  });
+
+  test('resetUserPassword без newPassword — сброс к паролю по умолчанию', async () => {
+    userStore.resetPassword.mockResolvedValue({ username: 'ivan', mustChangePassword: true });
+    await post('resetUserPassword', { username: 'ivan' });
+    expect(userStore.resetPassword).toHaveBeenCalledWith('ivan');
+    expect(userStore.setPassword).not.toHaveBeenCalled();
+    expect(auth.invalidateUserSessions).toHaveBeenCalledWith('ivan');
+    expect(sent('resetUserPasswordSuccess')[5].user.username).toBe('ivan');
+  });
+
+  test('resetUserPassword: нет пароля по умолчанию — ошибка с кодом', async () => {
+    userStore.resetPassword.mockRejectedValue(Object.assign(new Error('нет'), { code: 'NO_DEFAULT_PASSWORD' }));
+    await post('resetUserPassword', { username: 'own' });
+    expect(sent('resetUserPasswordError')[5].code).toBe('NO_DEFAULT_PASSWORD');
+    expect(auth.invalidateUserSessions).not.toHaveBeenCalledWith('own');
   });
 
   test('deleteUser: себя удалить нельзя', async () => {
