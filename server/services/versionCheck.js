@@ -1,7 +1,9 @@
 // services/versionCheck.js
-// Клиент, сервер и Node-RED выпускаются с одной версией (rules.md, «Версии»; scripts/version.js).
-// Node-RED присылает свою в init_ws (payload.version): другая версия — ошибка в журнале, потоки
-// нужно обновить (nodeRed/README.md, 2.3). Старые потоки версию не присылают — тоже сообщаем.
+// Версии (rules.md, «Версии»; scripts/version.js): при выпуске клиент и сервер получают одну версию,
+// Node-RED — ту же, только если его код менялся; поэтому потоки могут быть СТАРШЕ сервера по номеру
+// (вышли раньше) — это нормально. Node-RED присылает версию в init_ws (payload.version):
+//   та же или старше сервера — информация; новее сервера — ошибка (сервер не обновлён);
+//   не сообщена — ошибка: потоки старше системы версий, их нужно обновить (nodeRed/README.md, 2.3).
 'use strict';
 
 const { VERSION } = require('./version.js');
@@ -23,12 +25,15 @@ function checkNodeRedVersion(dID, payload, log, serverVersion = VERSION) {
     log.logErrorMessage(`[version] - Node-RED ${dID}: версия не сообщена (потоки старше ${serverVersion}) — обновите flows.json`);
     return 'unknown';
   }
-  if (v !== serverVersion) {
-    log.logErrorMessage(`[version] - Node-RED ${dID}: версия потоков ${v}, сервера ${serverVersion} — версии должны совпадать, обновите ${compareVersions(v, serverVersion) < 0 ? 'flows.json' : 'сервер'}`);
+  const cmp = compareVersions(v, serverVersion);
+  if (cmp > 0) {
+    log.logErrorMessage(`[version] - Node-RED ${dID}: версия потоков ${v} новее сервера ${serverVersion} — обновите сервер`);
     return 'mismatch';
   }
-  log.logInfoMessage(`[version] - Node-RED ${dID}: версия ${v}`);
-  return 'ok';
+  log.logInfoMessage(cmp === 0
+    ? `[version] - Node-RED ${dID}: версия ${v}`
+    : `[version] - Node-RED ${dID}: версия потоков ${v}, сервера ${serverVersion} (потоки не менялись с ${v} — это допустимо)`);
+  return cmp === 0 ? 'ok' : 'older';
 }
 
 module.exports = { checkNodeRedVersion, compareVersions };

@@ -559,9 +559,10 @@ findmnt /serve                 # ext4 — не overlay
 | Zigbee2MQTT | `sudo systemctl stop zigbee2mqtt`, `cd /serve/zigbee2mqtt && git pull && pnpm install --frozen-lockfile`, `sudo systemctl start zigbee2mqtt` (перед этим — копия `data/`) |
 | Node.js, Mosquitto, nginx, Node-RED | `sudo apt update && sudo apt upgrade`, `sudo npm install -g --unsafe-perm node-red` — с overlayroot внутри `overlayroot-chroot` |
 
-**Сервер, потоки Node-RED и приложение обновляются вместе: у них одна версия.** Проверка после обновления:
-в журнале сервера нет `[version] - Node-RED … версии должны совпадать`, а в приложении («Настройки» → «Версия») —
-предупреждения о разных версиях приложения и сервера.
+**Сервер и приложение обновляются вместе: у них одна версия.** Потоки Node-RED обновляйте, когда в выпуске вышла их
+новая версия (в «Истории» `server/README.md` указано, менялся ли Node-RED); иначе у них остаётся прежний номер — это нормально.
+Проверка после обновления: в журнале сервера нет ошибки `[version] - Node-RED …` (потоки новее сервера или без версии),
+а в приложении («Настройки» → «Версия») — предупреждения о разных версиях приложения и сервера.
 
 `devices.json`, `conf.env`, данные сервера и `data/` Zigbee2MQTT при обновлении не меняются.
 
