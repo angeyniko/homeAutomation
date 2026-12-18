@@ -15,12 +15,16 @@ const PROFILE = {
   createdAt: '2026-01-10T07:00:00Z', lastLoginAt: '2026-12-17T08:30:00Z',
 };
 
-function mountProfile({ profile = PROFILE, fail = null, connected = true, connectedAt = Date.now() - 125000 } = {}) {
+function mountProfile({ profile = PROFILE, fail = null, connected = true, connectedAt = Date.now() - 125000, resetFail = null } = {}) {
   const fetchProfile = jest.fn(async () => {
     if (fail) throw Object.assign(new Error(fail.message), { code: fail.code });
     return profile;
   });
   const logout = jest.fn(async () => {});
+  const resetOwnPassword = jest.fn(async () => {
+    if (resetFail) throw Object.assign(new Error(resetFail.message), { code: resetFail.code });
+  });
+  const popup = jest.fn();
   const ws = { connected, connectedAt };
   const store = createStore({
     modules: {
@@ -28,7 +32,7 @@ function mountProfile({ profile = PROFILE, fail = null, connected = true, connec
         namespaced: true,
         state: () => ({ user: { username: 'ivan' }, level: 3, dID: 'igumen', expiresAt: Date.UTC(2026, 11, 24, 12, 0) }),
         getters: { mustChangePassword: () => false, tokenExpiresAt: (s) => s.expiresAt },
-        actions: { fetchProfile, logout },
+        actions: { fetchProfile, logout, resetOwnPassword },
       },
       websocket: {
         namespaced: true,
@@ -36,10 +40,11 @@ function mountProfile({ profile = PROFILE, fail = null, connected = true, connec
         getters: { isConnected: (s) => s.connected, connectedAt: (s) => s.connectedAt, serverUrl: () => 'ws://127.0.0.1:9202' },
         mutations: { SET(s, v) { Object.assign(s, v); } },
       },
+      popup: { namespaced: true, actions: { show: (_, p) => popup(p) } },
     },
   });
   const w = mount(AppProfile, { global: { plugins: [store] } });
-  return { w, store, fetchProfile, logout };
+  return { w, store, fetchProfile, logout, resetOwnPassword, popup };
 }
 
 const text = (w, t) => w.find(`[data-test="${t}"]`).text();
@@ -101,5 +106,47 @@ describe('AppProfile', () => {
     await flushPromises();
     expect(logout).toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith('/login');
+  });
+
+  describe('сброс своего пароля', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    test('подтверждение → сброс → сообщение и переход на вход', async () => {
+      jest.spyOn(window, 'confirm').mockReturnValue(true);
+      const { w, resetOwnPassword, popup } = mountProfile({ profile: { ...PROFILE, hasDefaultPassword: true } });
+      await flushPromises();
+      expect(w.find('[data-test="reset-hint"]').exists()).toBe(true);
+      await w.find('[data-test="reset-password"]').trigger('click');
+      await flushPromises();
+      expect(resetOwnPassword).toHaveBeenCalled();
+      expect(popup).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+      expect(mockPush).toHaveBeenCalledWith('/login');
+    });
+
+    test('отмена — ничего не происходит', async () => {
+      jest.spyOn(window, 'confirm').mockReturnValue(false);
+      const { w, resetOwnPassword } = mountProfile();
+      await flushPromises();
+      await w.find('[data-test="reset-password"]').trigger('click');
+      expect(resetOwnPassword).not.toHaveBeenCalled();
+    });
+
+    test('нет пароля по умолчанию — кнопка выключена, пояснение', async () => {
+      const { w } = mountProfile({ profile: { ...PROFILE, hasDefaultPassword: false } });
+      await flushPromises();
+      expect(w.find('[data-test="reset-password"]').attributes('disabled')).toBeDefined();
+      expect(w.find('[data-test="no-default"]').text()).toContain('администратора');
+    });
+
+    test('ошибка сервера показывается, на вход не переходит', async () => {
+      jest.spyOn(window, 'confirm').mockReturnValue(true);
+      mockPush.mockClear();
+      const { w } = mountProfile({ resetFail: { code: 'NO_DEFAULT_PASSWORD', message: 'Пароля по умолчанию нет' } });
+      await flushPromises();
+      await w.find('[data-test="reset-password"]').trigger('click');
+      await flushPromises();
+      expect(w.find('[data-test="reset-error"]').text()).toBe('Пароля по умолчанию нет');
+      expect(mockPush).not.toHaveBeenCalledWith('/login');
+    });
   });
 });

@@ -261,6 +261,15 @@ export default {
     },
 
     // ── Выход ───────────────────────────────────────────────────────
+    // Сброс своего пароля к паролю по умолчанию: сервер завершает все сессии пользователя,
+    // здесь — выход; войти заново — с паролем по умолчанию, затем задать свой (/change-password)
+    async resetOwnPassword({ dispatch }) {
+      await dispatch('websocket/send', {
+        type: 'auth', request: 'resetOwnPassword', name: '', payload: {},
+      }, { root: true });
+      await dispatch('clearSession');
+    },
+
     async logout({ dispatch, state }) {
       if (state.token) {
         // Не блокируем интерфейс, если сервер недоступен: максимум 2 c

@@ -140,7 +140,7 @@ module.exports = {
   DASH_ALLOWED_TYPES: ['auth', 'get', 'post'],        // что вообще принимаем от Vue
   PUBLIC_AUTH_REQUESTS: new Set(['login', 'resume']), // доступны без сессии
   SESSION_AUTH_REQUESTS: new Set([
-    'logout', 'refresh', 'changePassword',
+    'logout', 'refresh', 'changePassword', 'resetOwnPassword',
     'profile', 'updateProfile', 'telegramLinkCode', 'telegramUnlink',
   ]),
   // post-запросы, которые нельзя пересылать другим клиентам (содержат пароли и данные учёток)

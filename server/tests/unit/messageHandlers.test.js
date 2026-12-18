@@ -16,6 +16,7 @@ jest.mock('../../services/auth', () => ({
   getSession: jest.fn(),
   invalidateUserSessions: jest.fn(),
   getProfile: jest.fn(),
+  resetOwnPassword: jest.fn(),
   loginUser: jest.fn(),
   resumeSession: jest.fn(),
 }));
@@ -232,6 +233,22 @@ describe('handlePost: пользователи', () => {
 
 describe('handleAuth: профиль и Telegram', () => {
   const run = (request, payload = {}) => handleAuth('c1', { type: 'auth', request, name: 'd1', payload });
+
+  test('resetOwnPassword: ответ, затем завершение всех сессий пользователя', async () => {
+    auth.resetOwnPassword.mockResolvedValue({ username: 'ivan', message: 'ok' });
+    await run('resetOwnPassword');
+    expect(sent('resetOwnPasswordSuccess')).toBeDefined();
+    expect(auth.invalidateUserSessions).toHaveBeenCalledWith('ivan');
+    const sentAt = wsManager.sendToConnection.mock.invocationCallOrder[0];
+    expect(auth.invalidateUserSessions.mock.invocationCallOrder[0]).toBeGreaterThan(sentAt);
+  });
+
+  test('resetOwnPassword: ошибка — сессии не трогаются', async () => {
+    auth.resetOwnPassword.mockResolvedValue({ error: 'нет', code: 'NO_DEFAULT_PASSWORD' });
+    await run('resetOwnPassword');
+    expect(sent('resetOwnPasswordError')[5].code).toBe('NO_DEFAULT_PASSWORD');
+    expect(auth.invalidateUserSessions).not.toHaveBeenCalled();
+  });
 
   test('login отдаёт profile', async () => {
     auth.loginUser.mockResolvedValue({

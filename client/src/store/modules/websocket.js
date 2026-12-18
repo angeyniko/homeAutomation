@@ -19,6 +19,7 @@ const AWAIT_MAP = {
   refresh:        { success: 'refreshSuccess',        error: 'refreshError' },
   profile:        { success: 'profile',               error: 'profileError' },
   changePassword: { success: 'changePasswordSuccess', error: 'changePasswordError' },
+  resetOwnPassword: { success: 'resetOwnPasswordSuccess', error: 'resetOwnPasswordError' },
 };
 
 // Служебное состояние вне Vuex (не должно быть реактивным).

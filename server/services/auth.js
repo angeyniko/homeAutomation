@@ -234,6 +234,24 @@ async function changeOwnPassword(clientId, oldPassword, newPassword) {
   }
 }
 
+// Сброс своего пароля (кнопка в профиле): пароль, заданный пользователем, удаляется — остаётся пароль
+// по умолчанию (заданный администратором); при входе — обязательная смена. Сессии пользователя
+// (включая текущую) завершает вызывающий после ответа клиенту.
+async function resetOwnPassword(clientId) {
+  const s = getSession(clientId);
+  if (!s) return { error: 'Нет активной сессии', code: 'NO_SESSION' };
+  try {
+    await userStore.resetPassword(s.username);
+    logger.logInfoMessage(`[auth] - resetOwnPassword: ${s.username}`);
+    return { username: s.username, message: 'Пароль сброшен к паролю по умолчанию' };
+  } catch (e) {
+    const message = e.code === 'NO_DEFAULT_PASSWORD'
+      ? 'Пароля по умолчанию нет — попросите администратора задать временный пароль'
+      : e.message;
+    return { error: message, code: e.code || 'RESET_ERROR' };
+  }
+}
+
 // ── Refresh ─────────────────────────────────────────────────────────────
 async function refresh(clientId) {
   const s = getSession(clientId);
@@ -319,7 +337,7 @@ function checkMessageAccess(clientId, type, request, name) {
 
 module.exports = {
   issueToken, verifyToken,
-  loginUser, resumeSession, logout, refresh, changeOwnPassword,
+  loginUser, resumeSession, logout, refresh, changeOwnPassword, resetOwnPassword,
   getSession, setSession, clearSession, touchSession, cleanupSessions,
   trackConnection, forgetConnection,
   hasLevel, requiredLevel, checkMessageAccess,

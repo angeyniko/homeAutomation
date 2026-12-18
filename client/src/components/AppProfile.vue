@@ -42,7 +42,21 @@
           </p>
           <div class="scenario-buttons profile-actions">
             <button type="button" class="scenario-button" data-test="change-password" @click="changePassword">Сменить пароль</button>
+            <button
+              type="button"
+              class="scenario-button"
+              data-test="reset-password"
+              :disabled="resetBusy || noDefaultPassword"
+              @click="confirmReset"
+            >Сбросить пароль</button>
           </div>
+          <p v-if="noDefaultPassword" class="profile-muted" data-test="no-default">
+            Сброс недоступен: пароля по умолчанию нет — попросите администратора задать временный пароль.
+          </p>
+          <p v-else class="profile-muted" data-test="reset-hint">
+            Сброс удаляет ваш пароль — останется пароль по умолчанию, выданный администратором.
+          </p>
+          <p v-if="resetError" class="notification-hint warning" role="alert" data-test="reset-error">{{ resetError }}</p>
           <p v-if="profileError" class="notification-hint" data-test="profile-error">
             Подробные данные не получены ({{ profileError }}) — показаны данные сессии.
           </p>
@@ -171,6 +185,35 @@ export default {
     // Связь восстановилась — данные могли устареть (например, привязали Telegram)
     watch(connected, (v, old) => { if (v && !old) loadProfile(); });
 
+    // Сброс своего пароля: остаётся пароль по умолчанию (выдан администратором); выход на всех устройствах
+    const resetBusy = ref(false);
+    const resetError = ref('');
+    const noDefaultPassword = computed(() => profile.value?.hasDefaultPassword === false);
+    const confirmReset = async () => {
+      if (!window.confirm(
+        'Сбросить пароль? Ваш пароль будет удалён — останется пароль по умолчанию, выданный администратором. ' +
+        'Вы выйдете на всех устройствах; войдите с паролем по умолчанию и задайте новый.',
+      )) return;
+      resetBusy.value = true;
+      resetError.value = '';
+      try {
+        await store.dispatch('auth/resetOwnPassword');
+        store.dispatch('popup/show', {
+          message: 'Пароль сброшен. Войдите с паролем по умолчанию и задайте новый.',
+          type: 'success',
+          duration: 6000,
+        });
+        router.push('/login');
+      } catch (e) {
+        logger.warn('[AppProfile] - resetOwnPassword -', e.code || e.message);
+        resetError.value = e.code === 'NO_CONNECTION' || e.code === 'TIMEOUT'
+          ? 'Нет связи с сервером — попробуйте позже'
+          : (e.message || 'Пароль не сброшен');
+      } finally {
+        resetBusy.value = false;
+      }
+    };
+
     const confirmLogout = () => {
       if (window.confirm('Вы уверены, что хотите выйти?')) {
         handleLogout();
@@ -197,6 +240,7 @@ export default {
       isLoading, errorMessage, confirmLogout, handleLogout,
       fmt: formatDateTime,
       changePassword: () => router.push('/change-password'),
+      resetBusy, resetError, noDefaultPassword, confirmReset,
     };
   },
 };

@@ -3,6 +3,7 @@ jest.mock('../../services/userStore', () => ({
   verifyCredentials: jest.fn(),
   recordLogin: jest.fn(() => Promise.resolve()),
   findUser: jest.fn(),
+  resetPassword: jest.fn(),
   toPublic: jest.fn((u) => (u ? { username: u.username } : null)),
 }));
 
@@ -79,6 +80,26 @@ describe('auth.invalidateUserSessions', () => {
     expect(auth.getSession('a')).toBeNull();
     expect(auth.getSession('c')).not.toBeNull();
     auth.clearSession('c');
+  });
+});
+
+describe('auth.resetOwnPassword', () => {
+  afterEach(() => auth.clearSession('r1'));
+
+  test('сбрасывает пароль своей учётной записи', async () => {
+    auth.setSession('r1', session({ username: 'ivan' }));
+    userStore.resetPassword.mockResolvedValue({ username: 'ivan', mustChangePassword: true });
+    await expect(auth.resetOwnPassword('r1')).resolves.toMatchObject({ username: 'ivan' });
+    expect(userStore.resetPassword).toHaveBeenCalledWith('ivan');
+  });
+
+  test('нет пароля по умолчанию — понятная ошибка; без сессии — NO_SESSION', async () => {
+    auth.setSession('r1', session({ username: 'ivan' }));
+    userStore.resetPassword.mockRejectedValue(Object.assign(new Error('x'), { code: 'NO_DEFAULT_PASSWORD' }));
+    const res = await auth.resetOwnPassword('r1');
+    expect(res.code).toBe('NO_DEFAULT_PASSWORD');
+    expect(res.error).toContain('администратора');
+    expect((await auth.resetOwnPassword('nobody')).code).toBe('NO_SESSION');
   });
 });
 

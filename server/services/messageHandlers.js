@@ -197,6 +197,15 @@ const handleAuth = async (clientId, data) => {
         break;
       }
 
+      case 'resetOwnPassword': {
+        const result = await auth.resetOwnPassword(clientId);
+        if (result.error) return sendErr('resetOwnPasswordError', result.code || 'RESET_ERROR', result.error);
+        sendOk('resetOwnPasswordSuccess', { message: result.message });
+        // Ответ ушёл — завершаем все сессии пользователя, включая эту
+        auth.invalidateUserSessions(result.username);
+        break;
+      }
+
       case 'profile': {
         const profile = await auth.getProfile(clientId);
         if (!profile) return sendErr('profileError', 'NO_USER', 'Пользователь не найден');

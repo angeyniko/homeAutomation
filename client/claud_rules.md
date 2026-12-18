@@ -58,7 +58,7 @@
 { "type": "...", "request": "...", "name": "<dID>", "payload": { ... } }
 ```
 - `name` — `dID` пользователя (в `auth` до входа — `''`). `payload` — всегда объект, в том числе в `get` (`{}`).
-- Отправка — только `dispatch('websocket/send', message)`. Для `auth` (`login`, `resume`, `refresh`, `changePassword`) возвращает промис с ответом (таймаут 15 с → `TIMEOUT`; новый запрос того же типа отменяет старый → `SUPERSEDED`), для остальных — `null`. Ответ сопоставляется по `request`: не отправлять параллельно два одинаковых запроса.
+- Отправка — только `dispatch('websocket/send', message)`. Для `auth` (`login`, `resume`, `refresh`, `profile`, `changePassword`, `resetOwnPassword`) возвращает промис с ответом (таймаут 15 с → `TIMEOUT`; новый запрос того же типа отменяет старый → `SUPERSEDED`), для остальных — `null`. Ответ сопоставляется по `request`: не отправлять параллельно два одинаковых запроса.
 - Клиентские коды ошибок `TIMEOUT`, `NO_CONNECTION`, `SUPERSEDED` — сетевые, повод повторить, а не разлогинивать.
 
 ### Исходящие
@@ -68,6 +68,7 @@
 | `auth` | `resume` | `{ token }` |
 | `auth` | `refresh`, `logout` | `{}` |
 | `auth` | `changePassword` | `{ oldPassword, newPassword }` |
+| `auth` | `resetOwnPassword` | `{}` — сброс своего пароля к паролю по умолчанию (профиль); после ответа сервер завершает все сессии пользователя, клиент — `auth/clearSession` |
 | `get` | `config`, `schedules`, `statistics` | `{}` — на `config` сервер отвечает ещё `notification` и `notificationStatus`, если они есть |
 | `get` | `notificationSnapshot` | `{ id, cameraId }` — кадр камеры активного уведомления, через `notifications/requestSnapshot` |
 | `post` | `notification` | `{ action: 'create' \| 'edit' \| 'delete', configData }` — через `notifications/save` (уровень 2); сервер рассылает всем вкладкам dID `response/notification` |
@@ -83,7 +84,7 @@
 `<тип>` — `schedules` | `statistics`. Уведомления — отдельный протокол (`docs/notifications.md` в корне репозитория). Новый запрос добавлять одновременно на сервере (обработчик, `REQUIRED_LEVEL`) и здесь.
 
 ### Входящие (`websocket/handleMessage`, порядок проверок)
-1. Ответ на ожидающий auth-запрос (`loginSuccess`, `loginError`, `resumeError`, `refreshSuccess`/`refreshError`, `changePasswordSuccess`/`changePasswordError`, `authError`) — резолвит/реджектит промис `send`.
+1. Ответ на ожидающий auth-запрос (`loginSuccess`, `loginError`, `resumeError`, `refreshSuccess`/`refreshError`, `changePasswordSuccess`/`changePasswordError`, `resetOwnPasswordSuccess`/`resetOwnPasswordError`, `authError`) — резолвит/реджектит промис `send`.
 2. `request === 'accessError'` → `auth/handleAccessError` (см. «Сессия»).
 3. `type === 'error'` → `config/handleServerError`: сообщение `payload.message` во всплывающем окне и перезапрос затронутых данных (после ошибки записи значение на экране уже изменено, а сервер или устройство его не приняли). Ошибка get-запроса (`configError`, `<тип>Error`) данные не перезапрашивает; `configError` сразу отклоняет ожидание конфигурации. `notificationError` — сообщение и перезапрос `config` (с ним придут уведомления); `notificationSnapshotError` — молча (кадр уже удалён); `scenariosError` → `scenarios/handleError` (отклоняет ожидающую правку — текст покажет редактор; без ожидания — всплывающее окно; перезапрос `scenarios`).
 4. `type === 'response'` → `video/handleResponse` (`videoCameras`, `videoSnapshot`, `videoSubscribeSuccess`), затем `notifications/handleResponse` (`notification`, `notificationStatus`, `notificationSnapshot`, `notificationSuccess`), затем `scenarios/handleResponse` (`scenarios`, `scenariosSuccess`), иначе `config/handleConfigResponse` (`config`, `schedules`, `statistics`; остальные ответы игнорируются).
