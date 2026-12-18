@@ -1,5 +1,5 @@
 <!-- components/AppProfile.vue -->
-<!-- Профиль (/profile, уровень 1): текущая учётная запись, объект (dID), подключение к серверу, Telegram, выход.
+<!-- Профиль (/profile, уровень 1): текущая учётная запись, объект (dID), подключение к серверу (с уровня 2), Telegram, выход.
      Страница внутри основного каркаса (MainView): шапка общая, заголовок — meta.title маршрута, как у «Сообщений».
      Плашки — .settings-group, как в «Настройках».
      Подробные данные (имя, email, последний вход, Telegram) — запрос auth/profile; пока ответа нет
@@ -77,8 +77,8 @@
           </dl>
         </div>
 
-        <!-- Подключение -->
-        <div class="settings-group" data-test="connection">
+        <!-- Подключение — с уровня 2 (уровню 1 техническая информация не нужна) -->
+        <div v-if="showConnection" class="settings-group" data-test="connection">
           <h3 class="settings-group-title">Подключение</h3>
           <dl class="profile-list">
             <div class="profile-row">
@@ -161,6 +161,7 @@ export default {
     const levelLabel = computed(() => (level.value ? `${level.value} — ${LEVELS[level.value] || 'особый'}` : '—'));
     const dID = computed(() => profile.value?.dID || session.value.dID);
     const mustChangePassword = computed(() => store.getters['auth/mustChangePassword']);
+    const showConnection = computed(() => Number(session.value.level) >= 2);
     const expiresAt = computed(() => store.getters['auth/tokenExpiresAt']);
     const connected = computed(() => store.getters['websocket/isConnected']);
     const connectedAt = computed(() => store.getters['websocket/connectedAt']);
@@ -240,7 +241,7 @@ export default {
       isLoading, errorMessage, confirmLogout, handleLogout,
       fmt: formatDateTime,
       changePassword: () => router.push('/change-password'),
-      resetBusy, resetError, noDefaultPassword, confirmReset,
+      resetBusy, resetError, noDefaultPassword, confirmReset, showConnection,
     };
   },
 };

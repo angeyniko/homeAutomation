@@ -121,10 +121,10 @@
 | `/scenarios/new?template=<ключ>` | `ScenarioNew` | `ScenarioEditor` (`template`) | `requiredLevel: 2` |
 | `/scenarios/:id` | `ScenarioEditor` | `ScenarioEditor` (`scenarioId`) | `requiredLevel: 2` |
 | `/users` | `Users` | `UserList` (уровень 3 — пользователи своего объекта, уровень 4 — всех объектов, с полем «Объект» и выбором объекта для нового: уровень, блокировка, сброс пароля, удаление, новый пользователь; `store/modules/users.js`) | `requiredLevel: 3`, `title: 'Пользователи'` |
-| `/profile` | `AppProfile` | `AppProfile` (учётная запись, объект, подключение, Telegram, выход) | `requiredLevel: 1`, `title: 'Профиль'` |
+| `/profile` | `AppProfile` | `AppProfile` (учётная запись со сменой и сбросом пароля, объект, подключение — с уровня 2, Telegram, выход) | `requiredLevel: 1`, `title: 'Профиль'` |
 | `/preferences` | `AppSettings` | `AppSettings` (версия, тема фона, режим устройства) | `requiredLevel: 1`, `title: 'Настройки'` |
 | `/login` | `Login` | `AppLogin` | `public` |
-| `/change-password` | `ChangePassword` | `ChangePassword` (вне `MainView`, своя шапка; правила пароля на лету, минимум — `service/passwordMinLength` с сервера) | `requiredLevel: 1` |
+| `/change-password` | `ChangePassword` | `ChangePassword` (вне `MainView`, своя шапка; правила пароля на лету, минимум — `service/passwordMinLength` с сервера; при временном пароле его можно оставить — кнопка «Оставить текущий пароль» или тот же пароль в полях: `changePassword` с `newPassword === oldPassword`) | `requiredLevel: 1` |
 | `/access-denied` | `AccessDenied` | `AccessDenied` | — |
 | `/:pathMatch(.*)*` | — | redirect `/` | — |
 

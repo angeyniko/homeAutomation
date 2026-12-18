@@ -49,6 +49,34 @@ describe('ChangePassword', () => {
     expect(w.findAll('.password-rule--ok')).toHaveLength(3);
   });
 
+  test('временный пароль: можно оставить тот же — правило «отличается» не требуется', async () => {
+    const { w, fill, dispatch, $router } = setup({ forced: true });
+    expect(w.find('[data-test="rules"]').text()).not.toContain('отличается');
+    await fill('temp-pass-1', 'temp-pass-1');
+    expect(w.find('[data-test="submit"]').attributes('disabled')).toBeUndefined();
+    await w.find('form').trigger('submit');
+    await flushPromises();
+    expect(dispatch).toHaveBeenCalledWith('auth/changePassword', { oldPassword: 'temp-pass-1', newPassword: 'temp-pass-1' });
+    expect(dispatch).toHaveBeenCalledWith('popup/show', expect.objectContaining({ message: expect.stringContaining('оставлен прежним') }));
+    expect($router.push).toHaveBeenCalledWith('/');
+  });
+
+  test('«Оставить текущий пароль»: только текущий, без новых полей', async () => {
+    const { w, dispatch } = setup({ forced: true });
+    const keep = () => w.find('[data-test="keep"]');
+    expect(keep().attributes('disabled')).toBeDefined();
+    await w.find('[data-test="old"]').setValue('temp-pass-1');
+    expect(keep().attributes('disabled')).toBeUndefined();
+    await keep().trigger('click');
+    await flushPromises();
+    expect(dispatch).toHaveBeenCalledWith('auth/changePassword', { oldPassword: 'temp-pass-1', newPassword: 'temp-pass-1' });
+  });
+
+  test('смена по желанию: кнопки «Оставить» нет', () => {
+    const { w } = setup();
+    expect(w.find('[data-test="keep"]').exists()).toBe(false);
+  });
+
   test('показать пароли — поля становятся текстовыми', async () => {
     const { w } = setup();
     expect(w.find('[data-test="new"]').attributes('type')).toBe('password');

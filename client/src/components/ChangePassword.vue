@@ -30,7 +30,8 @@
       <div class="settings-group login-card">
         <h1 class="settings-group-title">{{ forced ? 'Задайте свой пароль' : 'Новый пароль' }}</h1>
         <p v-if="forced" class="login-note" data-test="forced-note">
-          Сейчас у учётной записи «{{ username }}» временный пароль. Чтобы продолжить, задайте свой.
+          Сейчас у учётной записи «{{ username }}» временный пароль (пароль по умолчанию). Чтобы продолжить,
+          задайте свой — или оставьте текущий: введите его и нажмите «Оставить текущий пароль».
         </p>
 
         <form class="login-form" novalidate @submit.prevent="submit">
@@ -52,7 +53,7 @@
 
           <ul class="password-rules" data-test="rules">
             <li :class="ruleClass(lengthOk)">не короче {{ minLength }} символов</li>
-            <li :class="ruleClass(differsOk)">отличается от текущего</li>
+            <li v-if="!forced" :class="ruleClass(differsOk)">отличается от текущего</li>
             <li :class="ruleClass(repeatOk)">повтор совпадает</li>
           </ul>
 
@@ -64,6 +65,11 @@
           <button type="submit" class="scenario-button scenario-button--primary login-submit"
             data-test="submit" :disabled="loading || !canSubmit">
             {{ loading ? 'Сохранение…' : 'Сменить пароль' }}
+          </button>
+          <!-- Временный пароль можно оставить: достаточно ввести текущий -->
+          <button v-if="forced" type="button" class="scenario-button login-submit" data-test="keep"
+            :disabled="loading || !oldPassword" @click="keep">
+            Оставить текущий пароль
           </button>
         </form>
 
@@ -133,7 +139,8 @@ export default {
       return this.repeatPassword.length > 0 && this.repeatPassword === this.newPassword;
     },
     canSubmit() {
-      return this.oldPassword.length > 0 && this.lengthOk && this.differsOk && this.repeatOk;
+      // Временный пароль можно оставить тем же (пароль по умолчанию): отличие требуется только при смене по желанию
+      return this.oldPassword.length > 0 && this.lengthOk && (this.forced || this.differsOk) && this.repeatOk;
     },
   },
 
@@ -142,21 +149,30 @@ export default {
       return ok ? 'password-rule password-rule--ok' : 'password-rule';
     },
 
-    async submit() {
+    submit() {
       if (this.loading || !this.canSubmit) return;
+      const same = this.newPassword === this.oldPassword;
+      this.save(this.newPassword, same
+        ? 'Пароль оставлен прежним. На других устройствах потребуется войти заново.'
+        : 'Пароль изменён. На других устройствах потребуется войти заново.');
+    },
+
+    // Оставить текущий (временный) пароль: тот же пароль как новый — сервер снимает пометку «временный»
+    keep() {
+      if (this.loading || !this.oldPassword) return;
+      this.save(this.oldPassword, 'Пароль оставлен прежним. На других устройствах потребуется войти заново.');
+    },
+
+    async save(newPassword, okMessage) {
       this.error = '';
       this.loading = true;
       const wasForced = this.forced;
       try {
         await this.$store.dispatch('auth/changePassword', {
           oldPassword: this.oldPassword,
-          newPassword: this.newPassword,
+          newPassword,
         });
-        this.$store.dispatch('popup/show', {
-          message: 'Пароль изменён. На других устройствах потребуется войти заново.',
-          type: 'success',
-          duration: 3000,
-        });
+        this.$store.dispatch('popup/show', { message: okMessage, type: 'success', duration: 3000 });
         let target = '/profile';
         if (wasForced) {
           target = safeRedirect(localStorage.getItem('redirectPath'));

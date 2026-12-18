@@ -15,7 +15,7 @@ const PROFILE = {
   createdAt: '2026-01-10T07:00:00Z', lastLoginAt: '2026-12-17T08:30:00Z',
 };
 
-function mountProfile({ profile = PROFILE, fail = null, connected = true, connectedAt = Date.now() - 125000, resetFail = null } = {}) {
+function mountProfile({ profile = PROFILE, fail = null, connected = true, connectedAt = Date.now() - 125000, resetFail = null, level = 3 } = {}) {
   const fetchProfile = jest.fn(async () => {
     if (fail) throw Object.assign(new Error(fail.message), { code: fail.code });
     return profile;
@@ -30,7 +30,7 @@ function mountProfile({ profile = PROFILE, fail = null, connected = true, connec
     modules: {
       auth: {
         namespaced: true,
-        state: () => ({ user: { username: 'ivan' }, level: 3, dID: 'igumen', expiresAt: Date.UTC(2026, 11, 24, 12, 0) }),
+        state: () => ({ user: { username: 'ivan' }, level, dID: 'igumen', expiresAt: Date.UTC(2026, 11, 24, 12, 0) }),
         getters: { mustChangePassword: () => false, tokenExpiresAt: (s) => s.expiresAt },
         actions: { fetchProfile, logout, resetOwnPassword },
       },
@@ -148,5 +148,15 @@ describe('AppProfile', () => {
       expect(w.find('[data-test="reset-error"]').text()).toBe('Пароля по умолчанию нет');
       expect(mockPush).not.toHaveBeenCalledWith('/login');
     });
+  });
+
+  test('«Подключение» — с уровня 2; уровню 1 не показывается', async () => {
+    const one = mountProfile({ level: 1, profile: { ...PROFILE, permissionLevel: 1 } });
+    await flushPromises();
+    expect(one.w.find('[data-test="connection"]').exists()).toBe(false);
+    expect(one.w.find('[data-test="account"]').exists()).toBe(true);
+    const two = mountProfile({ level: 2 });
+    await flushPromises();
+    expect(two.w.find('[data-test="connection"]').exists()).toBe(true);
   });
 });
