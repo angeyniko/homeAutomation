@@ -1069,6 +1069,12 @@ nav a.router-link-exact-active {
 }
 .setpoint-screen.is-desktop .setpoint-outer-ring { cursor: grab; }
 .setpoint-screen.is-desktop .setpoint-outer-ring:active { cursor: grabbing; }
+/* Вкл/выкл (реле): весь круг — кнопка-переключатель, кнопок −/+ нет */
+.setpoint-screen .setpoint-outer-ring.is-toggle { cursor: pointer; }
+.setpoint-outer-ring.is-toggle:active .setpoint-inner-circle { transform: scale(0.96); }
+.setpoint-outer-ring.is-toggle:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; }
+.setpoint-inner-circle { transition: transform 0.1s; }
+.setpoint-actual-label { font-size: 0.6em; font-weight: 400; margin-right: 0.3em; text-transform: lowercase; }
 
 
 /* ===== 6.1 ЭКРАН УВЕДОМЛЕНИЯ (NotificationScreen.vue) ===== */

@@ -1,7 +1,8 @@
 <!-- components/SetpointScreen.vue -->
 <!-- Полноэкранная панель изменения значения (уставка, часы/минуты расписания, порог и т.п.).
      Подключается в MainView.vue; сам рендерится в <body> через Teleport.
-     Значение меняется кнопками −/+ или круговым свайпом по внешнему кольцу. -->
+     Значение меняется кнопками −/+ или круговым свайпом по внешнему кольцу.
+     Вкл/выкл (реле, освещение): кнопок −/+ нет — переключение нажатием на круг (или Enter / пробел). -->
 <template>
   <Teleport to="body">
     <div
@@ -33,6 +34,14 @@
         <div
           ref="ring"
           class="setpoint-outer-ring"
+          :class="{ 'is-toggle': isBoolean }"
+          :role="isBoolean ? 'switch' : null"
+          :aria-checked="isBoolean ? String(currentValue) : null"
+          :aria-label="isBoolean ? `${paramTitle}: ${displayValue}. Нажмите, чтобы переключить` : null"
+          :tabindex="isBoolean ? 0 : null"
+          data-test="setpoint-ring"
+          @keydown.enter.prevent="onRingClick"
+          @keydown.space.prevent="onRingClick"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
@@ -41,7 +50,7 @@
         >
           <!-- Кнопки −/+ только в мобильном режиме; на ПК — колесо, стрелки ↑↓ и перетаскивание кольца -->
           <button
-            v-if="mobile"
+            v-if="mobile && !isBoolean"
             type="button"
             class="setpoint-btn minus"
             aria-label="Уменьшить"
@@ -58,13 +67,14 @@
               <span v-if="unit && !isBoolean" class="setpoint-unit-large">{{ unit }}</span>
             </div>
 
-            <div v-if="hasActual" class="setpoint-actual-small">
-              {{ actualValue }}<span v-if="unit" class="unit">{{ unit }}</span>
+            <div v-if="hasActual" class="setpoint-actual-small" data-test="setpoint-actual">
+              <span class="setpoint-actual-label">сейчас</span>
+              {{ actualText }}<span v-if="unit && !isBoolean" class="unit">{{ unit }}</span>
             </div>
           </div>
 
           <button
-            v-if="mobile"
+            v-if="mobile && !isBoolean"
             type="button"
             class="setpoint-btn plus"
             aria-label="Увеличить"
@@ -76,7 +86,7 @@
         </div>
       </div>
 
-      <p v-if="!mobile" class="setpoint-hint">
+      <p v-if="!mobile || isBoolean" class="setpoint-hint" data-test="setpoint-hint">
         {{ isBoolean ? 'Нажмите на круг, чтобы переключить' : 'Колесо мыши, стрелки ↑ ↓ или перетаскивание по кругу' }}
       </p>
     </div>
@@ -114,7 +124,7 @@ export default {
     roomTitle: { type: String, default: '' },
     paramTitle: { type: String, default: '' },
     setPoint: { type: [Number, Boolean, String], default: null },
-    actualValue: { type: [Number, String], default: null },
+    actualValue: { type: [Number, String, Boolean], default: null },
     unit: { type: String, default: '' },
     // null/undefined (лимиты ещё не рассчитаны) → значения по умолчанию, см. computed
     limHigh: { type: Number, default: null },
@@ -150,6 +160,12 @@ export default {
     },
     hasActual() {
       return this.actualValue !== null && this.actualValue !== undefined && this.actualValue !== '';
+    },
+    // Фактическое значение: у вкл/выкл — ON/OFF (приходит и как true/false, и как 'ON'/'OFF')
+    actualText() {
+      const v = normalizeValue(this.actualValue);
+      if (typeof v === 'boolean') return v ? 'ON' : 'OFF';
+      return this.actualValue;
     },
     displayValue() {
       if (this.currentValue === null) return '—';
