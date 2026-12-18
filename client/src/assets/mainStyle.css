@@ -2547,8 +2547,11 @@ select.device-input option { color: #000; }
 }
 
 /* --- 6.1а Экран «Движение в кадре» (CameraAlertScreen.vue) и своё сообщение ---
-   Без прокрутки на планшете и ПК: от 700px блоки в две колонки (действия | уведомление,
-   интервалы | периоды, режимы), отступы компактнее. На узком телефоне — одна колонка с прокруткой. */
+   Без прокрутки на планшете и ПК: от 700px две колонки — слева «действия» и «уведомление»,
+   справа условия (интервалы, периоды, режимы) друг над другом; отступы компактнее.
+   На узком телефоне — одна колонка с прокруткой. */
+.camera-alert-col { display: flex; flex-direction: column; gap: 1.1rem; }
+.camera-alert-col > * { flex-shrink: 0; }
 .camera-alert-actions { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; }
 .notification-message-input {
   width: 100%;
@@ -2570,6 +2573,7 @@ select.device-input option { color: #000; }
     gap: 0.8rem;
     max-width: 64rem;
   }
+  .camera-alert-col { gap: 0.8rem; }
   .camera-alert-body .notification-section { padding: 0.8rem 1rem; gap: 0.4rem; }
   .camera-alert-wide { grid-column: 1 / -1; }
 }

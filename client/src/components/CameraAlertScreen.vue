@@ -28,6 +28,7 @@
       <div class="notification-body camera-alert-body">
         <p v-if="readonly" class="notification-hint camera-alert-wide" data-test="readonly">Менять настройки может пользователь с уровнем доступа 2 и выше.</p>
 
+        <div class="camera-alert-col">
         <section class="notification-section">
           <h3>При движении отправлять</h3>
           <div class="camera-alert-actions">
@@ -64,11 +65,12 @@
             >{{ c.label }}</button>
           </div>
         </section>
+        </div>
 
-        <template v-if="anyAction">
-          <p class="notification-hint camera-alert-wide">Когда действует — вне этих условий камера ничего не отправляет:</p>
+        <div v-if="anyAction" class="camera-alert-col">
+          <p class="notification-hint">Когда действует — вне этих условий камера ничего не отправляет:</p>
           <AlertConditions :modelValue="conditions" :disabled="readonly" @update:modelValue="setConditions" />
-        </template>
+        </div>
 
         <p v-if="updatedText" class="notification-hint camera-alert-wide" data-test="updated">{{ updatedText }}</p>
         <p v-if="error" class="notification-error camera-alert-wide" role="alert">{{ error }}</p>
