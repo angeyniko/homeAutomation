@@ -56,11 +56,11 @@ fi
 # ── Удаление ────────────────────────────────────────────────────────────
 if [ "$UNINSTALL" -eq 1 ]; then
   systemctl disable --now myhome-healthcheck.timer 2>/dev/null || true
-  systemctl disable --now myhome-server.service 2>/dev/null || true
-  rm -f "$UNIT_DIR/myhome-server.service" "$UNIT_DIR/myhome-healthcheck.service" \
+  systemctl disable --now server-myhome.service myhome-server.service 2>/dev/null || true
+  rm -f "$UNIT_DIR/server-myhome.service" "$UNIT_DIR/myhome-server.service" "$UNIT_DIR/myhome-healthcheck.service" \
         "$UNIT_DIR/myhome-healthcheck.timer" /run/myhome-healthcheck.fails
   systemctl daemon-reload
-  echo "Сервис myhome-server удалён. Настройки журнала ($JOURNALD_DIR/myhome.conf) оставлены; удалить вручную при необходимости."
+  echo "Сервис server-myhome удалён. Настройки журнала ($JOURNALD_DIR/myhome.conf) оставлены; удалить вручную при необходимости."
   exit 0
 fi
 
@@ -132,7 +132,7 @@ echo "Память:           RAM $RAM_MB МБ → куча V8 до $HEAP_MB М�
 echo "Проверка /health: $( [ "$HEALTHCHECK" -eq 1 ] && echo "раз в минуту, http://127.0.0.1:$SERVER_PORT/health" || echo выключена)"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  echo; echo "──── $UNIT_DIR/myhome-server.service"; fill "$DEPLOY/myhome-server.service"
+  echo; echo "──── $UNIT_DIR/server-myhome.service"; fill "$DEPLOY/server-myhome.service"
   if [ "$HEALTHCHECK" -eq 1 ]; then
     echo; echo "──── $UNIT_DIR/myhome-healthcheck.service"; fill "$DEPLOY/myhome-healthcheck.service"
     echo; echo "──── $UNIT_DIR/myhome-healthcheck.timer"; cat "$DEPLOY/myhome-healthcheck.timer"
@@ -142,7 +142,18 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 # ── Установка ───────────────────────────────────────────────────────────
-fill "$DEPLOY/myhome-server.service" > "$UNIT_DIR/myhome-server.service"
+# Прежнее имя сервиса (до 0.0.3.8) — myhome-server: останавливаем и удаляем, чтобы не было двух серверов
+if [ -f "$UNIT_DIR/myhome-server.service" ]; then
+  systemctl disable --now myhome-server.service 2>/dev/null || true
+  rm -f "$UNIT_DIR/myhome-server.service"
+  # Дополнения из systemctl edit переносим под новое имя
+  if [ -d "$UNIT_DIR/myhome-server.service.d" ] && [ ! -e "$UNIT_DIR/server-myhome.service.d" ]; then
+    mv "$UNIT_DIR/myhome-server.service.d" "$UNIT_DIR/server-myhome.service.d"
+    echo "Дополнения systemctl edit перенесены: $UNIT_DIR/server-myhome.service.d"
+  fi
+  echo "Прежний сервис myhome-server остановлен и удалён (новое имя — server-myhome)."
+fi
+fill "$DEPLOY/server-myhome.service" > "$UNIT_DIR/server-myhome.service"
 if [ "$HEALTHCHECK" -eq 1 ]; then
   fill "$DEPLOY/myhome-healthcheck.service" > "$UNIT_DIR/myhome-healthcheck.service"
   cp "$DEPLOY/myhome-healthcheck.timer" "$UNIT_DIR/myhome-healthcheck.timer"
@@ -153,14 +164,14 @@ if [ "$JOURNALD" -eq 1 ]; then
   systemctl restart systemd-journald
 fi
 systemctl daemon-reload
-systemctl enable myhome-server.service >/dev/null
+systemctl enable server-myhome.service >/dev/null
 [ "$HEALTHCHECK" -eq 1 ] && systemctl enable myhome-healthcheck.timer >/dev/null
 
 if [ "$START" -eq 1 ]; then
-  systemctl restart myhome-server.service
+  systemctl restart server-myhome.service
   [ "$HEALTHCHECK" -eq 1 ] && systemctl restart myhome-healthcheck.timer
   sleep 3
-  systemctl --no-pager --lines=0 status myhome-server.service || true
+  systemctl --no-pager --lines=0 status server-myhome.service || true
 fi
 echo
-echo "Готово. Журнал: journalctl -u myhome-server -f   Состояние: curl -s http://127.0.0.1:$SERVER_PORT/health"
+echo "Готово. Журнал: journalctl -u server-myhome -f   Состояние: curl -s http://127.0.0.1:$SERVER_PORT/health"

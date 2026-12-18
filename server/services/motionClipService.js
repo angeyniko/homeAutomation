@@ -43,7 +43,7 @@
 // Отладка: LOG_LEVEL=dev_video — в лог идут только строки [VIDEO] этого сервиса по этапам:
 // приём → решение → ffmpeg (запуск/завершение) → клип (размер) → получатели → Telegram (по чатам) →
 // хранилище → итог. У каждого события свой номер <камера>#<n>, по нему строки одного события
-// находятся grep'ом: journalctl -u myhome-server | grep 'cam01#12'.
+// находятся grep'ом: journalctl -u server-myhome | grep 'cam01#12'.
 'use strict';
 
 const { spawn: nodeSpawn, execFile } = require('child_process');

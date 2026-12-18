@@ -38,7 +38,7 @@
 | Mosquitto | MQTT-брокер: устройства, Zigbee2MQTT и Node-RED обмениваются через него | пакет ОС; данные — `/serve/mosquitto` | `mosquitto` |
 | Zigbee2MQTT | Zigbee-адаптер ↔ MQTT (только если есть Zigbee) | `/serve/zigbee2mqtt` | `zigbee2mqtt` |
 | Node-RED | разбор данных устройств, команды, сценарии, контроль связи | `/serve/nodered` | `nodered` |
-| Сервер MyHome | пользователи, хранение значений, приложение, Modbus, камеры, Telegram | `/serve/homeAutomation/server` | `myhome-server` |
+| Сервер MyHome | пользователи, хранение значений, приложение, Modbus, камеры, Telegram | `/serve/homeAutomation/server` | `server-myhome` |
 | Приложение | веб-приложение (Vue), открывается по `/app/` | `/serve/client` | (отдаёт nginx) |
 | nginx | отдаёт приложение, HTTPS и WSS снаружи | пакет ОС | `nginx` |
 
@@ -342,9 +342,9 @@ mosquitto_pub -h 127.0.0.1 -u nodered -P 'пароль' -t test/hello -m 1     #
 
 **Проверка:**
 ```sh
-systemctl status myhome-server                 # active (running)
+systemctl status server-myhome                 # active (running)
 curl -s http://127.0.0.1:3010/health           # JSON с памятью и соединениями
-journalctl -u myhome-server -n 30 --no-pager
+journalctl -u server-myhome -n 30 --no-pager
 ```
 
 ---
@@ -392,7 +392,7 @@ journalctl -u myhome-server -n 30 --no-pager
    [Unit]
    Description=Node-RED
    Wants=network-online.target
-   After=network-online.target mosquitto.service myhome-server.service
+   After=network-online.target mosquitto.service server-myhome.service
    RequiresMountsFor=/serve
 
    [Service]
@@ -460,28 +460,50 @@ rsync -a --delete dist/ myhome@<адрес платы>:/serve/client/
 
 `/etc/nginx/sites-available/myhome`:
 ```nginx
+# Приложение MyHome в локальной сети: http://<адрес платы>/app/
 server {
   listen 80 default_server;
-  server_name _;
+  server_name _;                  # или адрес платы, например 192.168.1.50
 
-  location = / { return 302 /app/; }
+  # Корень — сразу в приложение
+  location = /    { return 302 /app/; }
+  location = /app { return 301 /app/; }
+
+  # Приложение (SPA): неизвестные пути → index.html; сам index.html не кешировать,
+  # чтобы после обновления браузер сразу получал новую версию
   location /app/ {
     alias /serve/client/;
     try_files $uri $uri/ /app/index.html;
+    add_header Cache-Control "no-cache";
   }
-  location ~* ^/app/.+\.(js|css|svg|png|webp|woff2?)$ {
-    root /serve/client;
-    rewrite ^/app/(.*)$ /$1 break;
+
+  # Статика с хешем в имени (js, css, картинки, шрифты) — кешировать надолго
+  location ~* ^/app/(.+\.(?:js|css|svg|png|webp|jpg|ico|woff2?))$ {
+    alias /serve/client/$1;
     expires 30d;
+    add_header Cache-Control "public, immutable";
   }
 }
 ```
+Если приложение собирают на самой плате и не копируют в `/serve/client`, в обоих `alias` указать папку
+сборки: `/serve/homeAutomation/client/dist/` и `/serve/homeAutomation/client/dist/$1`. Указывать
+`client/` без `dist` нельзя — наружу попадут исходники и `.env.production.local`.
+
 ```sh
-sudo ln -s /etc/nginx/sites-available/myhome /etc/nginx/sites-enabled/
-sudo rm -f /etc/nginx/sites-enabled/default
+sudo ln -sf /etc/nginx/sites-available/myhome /etc/nginx/sites-enabled/
+sudo rm -f /etc/nginx/sites-enabled/default    # иначе два default_server — nginx -t выдаст ошибку
 sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl edit nginx                      # [Unit] RequiresMountsFor=/serve
 ```
+Проверка:
+```sh
+sudo -u www-data test -r /serve/client/index.html && echo "nginx читает"
+curl -sI http://<адрес платы>/     | head -1    # 302
+curl -sI http://<адрес платы>/app/ | head -1    # 200
+```
+Если nginx не может прочитать файлы (403 в `/var/log/nginx/error.log`) — дать право прохода по каталогам
+и чтения: `sudo chmod o+x /serve` и `sudo chmod -R o+rX /serve/client` (для сборки на плате — `o+x` на
+`/serve/homeAutomation` и `/serve/homeAutomation/client`, `o+rX` на `client/dist`).
 
 ### 8.4. Доступ снаружи (HTTPS)
 
@@ -507,7 +529,7 @@ sudo systemctl edit nginx                      # [Unit] RequiresMountsFor=/serve
      }
    }
    ```
-4. В `conf.env` сервера `TRUST_PROXY=true`, перезапуск `sudo systemctl restart myhome-server`.
+4. В `conf.env` сервера `TRUST_PROXY=true`, перезапуск `sudo systemctl restart server-myhome`.
 5. Приложение собрать с `VUE_APP_EXP=home.example.ru`, `VUE_APP_PORT=9443` (8.1).
 
 **Проверка:** `http://<адрес платы>/app/` (или `https://home.example.ru/app/`) → экран входа → вход
@@ -519,7 +541,7 @@ sudo systemctl edit nginx                      # [Unit] RequiresMountsFor=/serve
 
 | # | Что сделать | Что должно быть |
 |---|---|---|
-| 1 | `systemctl is-active mosquitto zigbee2mqtt nodered myhome-server nginx` | пять раз `active` |
+| 1 | `systemctl is-active mosquitto zigbee2mqtt nodered server-myhome nginx` | пять раз `active` |
 | 2 | `mosquitto_sub -h 127.0.0.1 -u nodered -P '…' -v -t '#'` | сообщения устройств |
 | 3 | Node-RED, вкладка «1. Инициализация», «Разбор конфигурации» | зелёный, `<dID>: устройств N, точек M` |
 | 4 | Приложение → меню «Устройства» (уровень 3) | список устройств из `devices.json`; «Поиск» находит новые устройства |
@@ -553,7 +575,8 @@ findmnt /serve                 # ext4 — не overlay
 
 | Что | Команды |
 |---|---|
-| Сервер | `cd /serve/homeAutomation && sudo -u myhome git pull && cd server && sudo -u myhome npm ci --omit=dev && sudo systemctl restart myhome-server` |
+| Сервис сервера (если менялся `server/deploy/`, например переименование `myhome-server` → `server-myhome` в 0.0.3.8) | `cd /serve/homeAutomation/server && sudo ./deploy/install-service.sh` — прежний сервис удаляется сам ([systemd.md, раздел 3](server/docs/systemd.md)) |
+| Сервер | `cd /serve/homeAutomation && sudo -u myhome git pull && cd server && sudo -u myhome npm ci --omit=dev && sudo systemctl restart server-myhome` |
 | Потоки Node-RED | после `git pull`: редактор → **Меню → Импорт → `/serve/homeAutomation/nodeRed/flows.json` → Заменить → Развернуть** ([README 2.3](nodeRed/README.md#23-обновление-потоков)); или `cp nodeRed/flows.json /serve/nodered/` и `sudo systemctl restart nodered` |
 | Приложение | сборка и `rsync` (8.2); после обновления пользователям достаточно перезагрузить страницу |
 | Zigbee2MQTT | `sudo systemctl stop zigbee2mqtt`, `cd /serve/zigbee2mqtt && git pull && pnpm install --frozen-lockfile`, `sudo systemctl start zigbee2mqtt` (перед этим — копия `data/`) |
@@ -591,9 +614,10 @@ sudo tar -czf /serve/backup-$(date +%F).tgz --exclude=node_modules -C /serve \
 |---|---|---|
 | Сервис не запускается после перезагрузки, `Dependency failed` | `journalctl -b -u <сервис>`, `findmnt /serve` | диск `/serve` не смонтировался |
 | Приложение: белый экран или 404 | `sudo nginx -t`, `ls /serve/client/index.html` | не скопирована сборка, ошибка в `alias` |
+| Приложение: 403 Forbidden | `sudo -u www-data test -r /serve/client/index.html`, `/var/log/nginx/error.log` | у nginx нет прав на каталоги — `chmod` из 8.3 |
 | Приложение: «нет связи с сервером» | консоль браузера (F12), `ss -ltnp \| grep 9202` | `VUE_APP_EXP`/`VUE_APP_PORT` при сборке не тот адрес; файрвол; на HTTPS — нет блока 9443 |
-| Сервер не запускается, в журнале `[startup] ✖` | `journalctl -u myhome-server -n 40` | ошибка настройки; команды для исправления — в тех же строках ([systemd.md, раздел 10](server/docs/systemd.md#10-если-сервис-не-запускается)) |
-| Сервер работает, но вход невозможен: `ошибка userStore` | `journalctl -u myhome-server \| grep userStore` | `users.enc` и `auth.key` из разных копий; ключ потерян |
+| Сервер не запускается, в журнале `[startup] ✖` | `journalctl -u server-myhome -n 40` | ошибка настройки; команды для исправления — в тех же строках ([systemd.md, раздел 10](server/docs/systemd.md#10-если-сервис-не-запускается)) |
+| Сервер работает, но вход невозможен: `ошибка userStore` | `journalctl -u server-myhome \| grep userStore` | `users.enc` и `auth.key` из разных копий; ключ потерян |
 | Все выходят из приложения после перезапуска сервера | `conf.env` | пустой `JWT_SECRET` |
 | Node-RED: «MQTT вход» не подключён | `/var/log/mosquitto/mosquitto.log` | `not authorised` — логин/пароль в `settings.js` |
 | Node-RED: «Разбор конфигурации» жёлтый/красный | статус узла, панель отладки, приложение → «Устройства» | ошибка в `devices.json`; работает рабочая копия |

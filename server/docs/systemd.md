@@ -1,6 +1,6 @@
 # Сервер MyHome как сервис systemd
 
-Сервер (`serverapp.js`) работает как сервис systemd `myhome-server`: запускается при загрузке,
+Сервер (`serverapp.js`) работает как сервис systemd `server-myhome`: запускается при загрузке,
 перезапускается при падении и при зависании, пишет логи в журнал systemd.
 
 Подходит для любой платы с Linux и systemd: Orange Pi / Raspberry Pi (Armbian, Debian, Ubuntu),
@@ -10,7 +10,7 @@
 
 | Файл (каталог `deploy/`) | Куда устанавливается | Назначение |
 |---|---|---|
-| `myhome-server.service` | `/etc/systemd/system/` | сервис сервера |
+| `server-myhome.service` | `/etc/systemd/system/` | сервис сервера |
 | `myhome-healthcheck.service`, `.timer`, `.sh` | `/etc/systemd/system/` (скрипт остаётся в `deploy/`) | раз в минуту проверяет, отвечает ли сервер; если 3 раза подряд нет — перезапускает |
 | `journald-myhome.conf` | `/etc/systemd/journald.conf.d/myhome.conf` | ограничивает размер журнала (по умолчанию 200 МБ) и сохраняет его между перезагрузками |
 | `install-service.sh` | — | установка, проверка и удаление |
@@ -20,7 +20,10 @@
 `http://127.0.0.1:<SERVER_PORT>/health`: зависший сервер не отвечает, и его перезапускают.
 
 **Диск `/serve`.** На платах с overlayroot сервер, приложение, Node-RED и журнал размещаются на отдельном
-диске `/serve` — см. [serve-disk.md](serve-disk.md). Сервис ждёт монтирования своего каталога (`RequiresMountsFor`).
+диске `/serve` — см. [serve-disk.md](serve-disk.md). Видео (архив камер, клипы по движению, кадры уведомлений —
+`VIDEO_TMP_DIR`, `CLIP_TMP_DIR`, `NOTIFICATION_MEDIA_DIR` в `conf.env`) — в `/video`. Сервис ждёт монтирования
+своего каталога и `/video` (`RequiresMountsFor=<каталог сервера> /video`): без них данные записались бы во временный
+overlay и пропали после перезагрузки. Если `/video` — не отдельный диск, строка ничего не требует.
 
 ## 2. Требования
 
@@ -86,15 +89,41 @@ sudo ./deploy/install-service.sh
 Сервер работает от непривилегированного пользователя. Установщик добавляет ему группы `dialout`
 (RS-485, Modbus RTU), `gpio` и `video`, если они есть в системе.
 
+### Переход со своего unit-файла или с прежнего имени
+
+Сервис называется **`server-myhome`** (файл `/etc/systemd/system/server-myhome.service`, в журнале —
+`SyslogIdentifier=server-myhome`). До версии 0.0.3.8 он назывался `myhome-server`.
+
+- **Был свой `server-myhome.service`, написанный вручную** — установщик заменит его файлом из шаблона.
+  Особые настройки (другой путь к `node`, переменные окружения, лимиты) перенесите в дополнение
+  `sudo systemctl edit server-myhome` (раздел 7) — оно не перезаписывается. Сравнить до установки:
+  `systemctl cat server-myhome` и `sudo ./deploy/install-service.sh --dry-run`.
+- **Был `myhome-server` (прежние версии)** — установщик сам остановит и удалит его, а дополнения из
+  `systemctl edit` (`myhome-server.service.d/`) перенесёт под новое имя. Старые записи журнала остаются под
+  прежним именем: `journalctl -u myhome-server`.
+- Проверка `/health` после установки перезапускает `server-myhome.service` (`SERVICE` в `myhome-healthcheck.service`).
+
+Что даёт шаблон по сравнению с типичным самодельным unit-файлом:
+
+| Параметр | Зачем |
+|---|---|
+| `Restart=always`, `RestartPreventExitStatus=78`, `StartLimitIntervalSec=0` | перезапуск при любом завершении, кроме ошибки настройки (код 78, раздел 10): её перезапуск не исправит, а журнал засыпало бы одной ошибкой каждые 5 с |
+| `After=network-online.target` вместе с `Wants=` | ждать сеть: Telegram и выгрузка в S3 при загрузке стартуют уже со связью (`Wants=` без `After=` не ждёт) |
+| `RequiresMountsFor=<каталог сервера> /video` | не запускаться без дисков с данными и видео |
+| `KillMode=mixed`, `KillSignal=SIGTERM`, `TimeoutStopSec=20` | при остановке сигнал получает только сервер: он сам корректно останавливает ffmpeg камер и закрывает соединения; оставшиеся процессы — SIGKILL через 20 с |
+| `--max-old-space-size`, `MALLOC_ARENA_MAX=2`, `MemoryMax` | при утечке памяти процесс перезапускается, а не уходит в своп |
+| `LogRateLimitIntervalSec`, `LogRateLimitBurst` | защита журнала от лавины сообщений |
+| `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full` | умеренная изоляция; `/sys` открыт — через него работает замок (GPIO) |
+
 ## 4. Управление
 
 ```sh
-sudo systemctl status myhome-server       # состояние, PID, память, последние строки лога
-sudo systemctl restart myhome-server      # перезапуск (например, после правки conf.env)
-sudo systemctl stop myhome-server         # остановка (проверка /health в это время не вмешивается)
-sudo systemctl start myhome-server
-sudo systemctl disable myhome-server      # не запускать при загрузке
-sudo systemctl enable myhome-server       # снова запускать при загрузке
+sudo systemctl status server-myhome       # состояние, PID, память, последние строки лога
+sudo systemctl restart server-myhome      # перезапуск (например, после правки conf.env)
+sudo systemctl stop server-myhome         # остановка (проверка /health в это время не вмешивается)
+sudo systemctl start server-myhome
+sudo systemctl disable server-myhome      # не запускать при загрузке
+sudo systemctl enable server-myhome       # снова запускать при загрузке
 systemctl list-timers myhome-healthcheck  # когда следующая проверка /health
 ```
 
@@ -104,10 +133,10 @@ systemctl list-timers myhome-healthcheck  # когда следующая про
 ## 5. Логи
 
 ```sh
-journalctl -u myhome-server -f                  # в реальном времени
-journalctl -u myhome-server --since "1 hour ago"
-journalctl -u myhome-server -b -1               # предыдущая загрузка: что было перед перезагрузкой
-journalctl -u myhome-server -p err              # только ошибки
+journalctl -u server-myhome -f                  # в реальном времени
+journalctl -u server-myhome --since "1 hour ago"
+journalctl -u server-myhome -b -1               # предыдущая загрузка: что было перед перезагрузкой
+journalctl -u server-myhome -p err              # только ошибки
 journalctl -u myhome-healthcheck                # проверки /health и перезапуски из-за зависания
 journalctl --disk-usage                         # сколько места занимает журнал
 ```
@@ -124,7 +153,7 @@ journalctl --disk-usage                         # сколько места за
 ```
 
 ```sh
-journalctl -u myhome-server | grep '\[health\] - работает' | tail -20
+journalctl -u server-myhome | grep '\[health\] - работает' | tail -20
 ```
 
 | Что видно | Что это значит |
@@ -148,12 +177,12 @@ curl -s http://127.0.0.1:3010/health
 
 ## 7. Изменение настроек
 
-**Параметры сервера** — в `conf.env`, затем `sudo systemctl restart myhome-server`.
+**Параметры сервера** — в `conf.env`, затем `sudo systemctl restart server-myhome`.
 
 **Параметры сервиса** (память, переменные окружения) — без правки установленного unit-файла, через дополнение:
 
 ```sh
-sudo systemctl edit myhome-server
+sudo systemctl edit server-myhome
 ```
 
 Пример — поднять лимиты на ПК с большим числом камер:
@@ -166,7 +195,7 @@ ExecStart=/usr/bin/node --max-old-space-size=1536 /opt/myhome/server/serverapp.j
 ```
 
 Пустая строка `ExecStart=` обязательна: она отменяет команду из основного файла.
-Путь к `node` смотрите в `systemctl cat myhome-server`.
+Путь к `node` смотрите в `systemctl cat server-myhome`.
 
 **Проверка `/health`** — частота в `myhome-healthcheck.timer` (`OnUnitActiveSec`), порог в
 `myhome-healthcheck.service` (`FAILS_BEFORE_RESTART`, `HEALTH_TIMEOUT_S`). Меняются так же: `systemctl edit`.
@@ -180,8 +209,8 @@ ExecStart=/usr/bin/node --max-old-space-size=1536 /opt/myhome/server/serverapp.j
 cd /opt/myhome
 git pull
 cd server && npm ci --omit=dev
-sudo systemctl restart myhome-server
-journalctl -u myhome-server -n 50        # проверить, что запустился без ошибок
+sudo systemctl restart server-myhome
+journalctl -u server-myhome -n 50        # проверить, что запустился без ошибок
 ```
 
 Если в обновлении менялись файлы в `deploy/`, повторите `sudo ./deploy/install-service.sh`.
@@ -199,22 +228,23 @@ journalctl -u myhome-server -n 50        # проверить, что запус
 ## 10. Если сервис не запускается
 
 ```sh
-systemctl status myhome-server
-journalctl -u myhome-server -n 100 --no-pager
+systemctl status server-myhome
+journalctl -u server-myhome -n 100 --no-pager
 ```
 
 | Сообщение | Причина и что делать |
 |---|---|
-| `status=78`, строки `[startup] ✖` | ошибка настройки: нет `conf.env` (ни в рабочей папке, ни в папке сервера), пустой `DATA_DIR`, есть `users.enc` без `auth.key`, нет прав на `data/` или `.configData/`. Под строками — команды, которые нужно выполнить. После исправления: `sudo systemctl restart myhome-server`. С кодом 78 systemd сервер не перезапускает (`RestartPreventExitStatus=78`) |
+| `status=78`, строки `[startup] ✖` | ошибка настройки: нет `conf.env` (ни в рабочей папке, ни в папке сервера), пустой `DATA_DIR`, есть `users.enc` без `auth.key`, нет прав на `data/` или `.configData/`. Под строками — команды, которые нужно выполнить. После исправления: `sudo systemctl restart server-myhome`. С кодом 78 systemd сервер не перезапускает (`RestartPreventExitStatus=78`) |
 | строки `[startup] ⚠` | сервер запущен, но что-то включено без настройки (Modbus без устройств, Telegram без токена, нет `JWT_SECRET`…); команды — там же |
 | `ошибка userStore: … не расшифровывается ключом` | `users.enc` и `auth.key` из разных установок — верните пару из одной резервной копии (INSTALL.md, раздел 12) |
+| `Dependency failed for MyHome server`, `… .mount` в `systemctl status` | не смонтирован каталог сервера или `/video` (`RequiresMountsFor`): `findmnt /serve /video`, строка диска в `/etc/fstab` ([serve-disk.md](serve-disk.md)); после монтирования — `sudo systemctl start server-myhome` |
 | `status=203/EXEC` | не найден `node` по пути из unit-файла (Node переустановлен или обновлён через nvm) — повторите установку |
 | `status=217/USER` | пользователя из unit-файла нет — повторите установку с `--user` |
 | `status=200/CHDIR` | каталог сервера перемещён или удалён — повторите установку из нового каталога |
 | `EACCES` / `permission denied` на `conf.env`, `.configData`, `data` | файлы принадлежат другому пользователю: `sudo chown -R <пользователь> /opt/myhome/server` |
 | `EADDRINUSE` | порт занят (например, сервер запущен вручную в терминале) — остановите ручной запуск |
 | `Cannot find module` | не установлены зависимости: `npm ci --omit=dev` в каталоге сервера |
-| сервис перезапускается каждые несколько секунд | ошибка при старте — первые строки после `Started MyHome server` в `journalctl -u myhome-server` |
+| сервис перезапускается каждые несколько секунд | ошибка при старте — первые строки после `Started MyHome server` в `journalctl -u server-myhome` |
 
 ## 11. Удаление
 

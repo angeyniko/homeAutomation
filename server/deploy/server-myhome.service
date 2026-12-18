@@ -1,16 +1,18 @@
-# /etc/systemd/system/myhome-server.service — сервер MyHome (serverapp.js)
-# Создан из шаблона deploy/myhome-server.service скриптом deploy/install-service.sh
+# /etc/systemd/system/server-myhome.service — сервер MyHome (serverapp.js)
+# Создан из шаблона deploy/server-myhome.service скриптом deploy/install-service.sh
 # (каталог, пользователь, путь к node, лимиты памяти). Описание параметров — docs/systemd.md.
-# Не правьте этот файл: настройки — через systemctl edit myhome-server (см. docs/systemd.md).
+# Не правьте этот файл: настройки — через systemctl edit server-myhome (см. docs/systemd.md).
 
 [Unit]
 Description=MyHome server (WebSocket, Modbus, video, Telegram)
 Documentation=file://@@APP_DIR@@/docs/systemd.md
 Wants=network-online.target
 After=network-online.target
-# Рабочий каталог на отдельном диске (/serve, docs/serve-disk.md): без смонтированного диска не запускаться,
-# иначе данные запишутся во временный overlay и пропадут после перезагрузки
-RequiresMountsFor=@@APP_DIR@@
+# Рабочий каталог на отдельном диске (/serve, docs/serve-disk.md) и каталог видео (/video: архив камер,
+# клипы по движению, кадры уведомлений — VIDEO_TMP_DIR, CLIP_TMP_DIR, NOTIFICATION_MEDIA_DIR в conf.env):
+# без смонтированных дисков не запускаться, иначе данные запишутся во временный overlay и пропадут после
+# перезагрузки. Если /video — не отдельный диск, строка ничего не требует (ждёт только корневую ФС).
+RequiresMountsFor=@@APP_DIR@@ /video
 # Перезапуск без ограничения числа попыток: дом должен работать, даже если сервер падал много раз
 StartLimitIntervalSec=0
 
@@ -33,7 +35,7 @@ ExecStart=@@NODE@@ --max-old-space-size=@@MAX_OLD_SPACE_MB@@ @@APP_DIR@@/servera
 Restart=always
 RestartSec=5
 # Код 78 — ошибка настройки (services/startupCheck.js: нет conf.env, нет ключа пользователей, нет прав):
-# перезапуск её не исправит, сервис остаётся остановленным; причина — journalctl -u myhome-server -n 40
+# перезапуск её не исправит, сервис остаётся остановленным; причина — journalctl -u server-myhome -n 40
 RestartPreventExitStatus=78
 
 # Остановка: SIGTERM только главному процессу — сервер сам останавливает ffmpeg и закрывает
@@ -46,10 +48,10 @@ TimeoutStopSec=20
 # и Restart=always поднимает его заново. infinity — без ограничения.
 MemoryMax=@@MEMORY_MAX@@
 
-# Логи — в журнал systemd (journalctl -u myhome-server). Защита журнала от лавины сообщений.
+# Логи — в журнал systemd (journalctl -u server-myhome). Защита журнала от лавины сообщений.
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=myhome-server
+SyslogIdentifier=server-myhome
 LogRateLimitIntervalSec=30s
 LogRateLimitBurst=3000
 

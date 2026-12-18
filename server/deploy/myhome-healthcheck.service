@@ -4,7 +4,7 @@
 [Unit]
 Description=MyHome server health check (restart if not responding)
 Documentation=file://@@APP_DIR@@/docs/systemd.md
-After=myhome-server.service
+After=server-myhome.service
 
 [Service]
 Type=oneshot
@@ -12,7 +12,7 @@ Type=oneshot
 Environment=HEALTH_URL=http://127.0.0.1:@@SERVER_PORT@@/health
 Environment=HEALTH_TIMEOUT_S=10
 Environment=FAILS_BEFORE_RESTART=3
-Environment=SERVICE=myhome-server.service
+Environment=SERVICE=server-myhome.service
 Environment=STARTUP_GRACE_S=60
 ExecStart=/bin/sh @@APP_DIR@@/deploy/myhome-healthcheck.sh
 SyslogIdentifier=myhome-healthcheck

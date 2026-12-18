@@ -9,13 +9,13 @@
 #   HEALTH_URL            — адрес проверки (по умолчанию http://127.0.0.1:3010/health)
 #   HEALTH_TIMEOUT_S      — сколько ждать ответа (по умолчанию 10 с)
 #   FAILS_BEFORE_RESTART  — сколько неудач подряд до перезапуска (по умолчанию 3)
-#   SERVICE               — имя сервиса (по умолчанию myhome-server.service)
+#   SERVICE               — имя сервиса (по умолчанию server-myhome.service)
 #   STARTUP_GRACE_S       — не проверять первые N секунд после старта сервиса (по умолчанию 60)
 
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3010/health}"
 HEALTH_TIMEOUT_S="${HEALTH_TIMEOUT_S:-10}"
 FAILS_BEFORE_RESTART="${FAILS_BEFORE_RESTART:-3}"
-SERVICE="${SERVICE:-myhome-server.service}"
+SERVICE="${SERVICE:-server-myhome.service}"
 STARTUP_GRACE_S="${STARTUP_GRACE_S:-60}"
 STATE="/run/myhome-healthcheck.fails"
 

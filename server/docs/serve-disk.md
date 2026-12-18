@@ -15,7 +15,7 @@
 ```
 /serve/
 ├── homeAutomation/    клон репозитория (git pull — обновление)
-│   └── server/                  рабочий каталог сервиса myhome-server
+│   └── server/                  рабочий каталог сервиса server-myhome
 │       ├── conf.env
 │       ├── data/users.enc       USERS_FILE
 │       ├── .configData/         DATA_DIR: <dID>.json, <dID>_devices.json, modbusMap.json, cameras.json
@@ -69,7 +69,7 @@ cp conf_example conf.env && nano conf.env     # DATA_DIR='./.configData', USERS_
 sudo deploy/install-service.sh                # каталог сервиса — /serve/homeAutomation/server
 ```
 
-Сервис `myhome-server` ждёт монтирования рабочего каталога (`RequiresMountsFor` в unit-файле): без диска он
+Сервис `server-myhome` ждёт монтирования рабочего каталога (`RequiresMountsFor` в unit-файле): без диска он
 не запустится, а в журнале будет `Dependency failed`. Перенос с прежнего места: остановить сервис, скопировать
 каталог (`rsync -a /opt/myhome/ /serve/homeAutomation/`), заново выполнить `install-service.sh` из нового
 каталога. Дальше всё как в [systemd.md](systemd.md), только вместо `/opt/myhome` — `/serve/homeAutomation`.
