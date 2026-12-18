@@ -166,7 +166,7 @@ describe('handleAuth: профиль и Telegram', () => {
   test.each([['login', 'loginUser'], ['resume', 'resumeSession']])('%s отдаёт демо-период, ТО и версию сервера (service)', async (request, method) => {
     auth[method].mockResolvedValue({ token: 't', username: 'ivan', userlevel: 1, dID: 'd1' });
     await run(request, {});
-    expect(sent('loginSuccess')[5].service).toEqual({ now: expect.any(Number), demo: null, maintenance: null, serverVersion: require('../../package.json').appVersion });
+    expect(sent('loginSuccess')[5].service).toEqual({ now: expect.any(Number), demo: null, maintenance: null, serverVersion: require('../../package.json').appVersion, passwordMinLength: 8 });
   });
 
   test('telegramLinkCode: Telegram выключен', async () => {

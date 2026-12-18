@@ -40,6 +40,9 @@
           <p v-if="mustChangePassword" class="notification-hint warning" data-test="must-change">
             Пароль временный — смените его.
           </p>
+          <div class="scenario-buttons profile-actions">
+            <button type="button" class="scenario-button" data-test="change-password" @click="changePassword">Сменить пароль</button>
+          </div>
           <p v-if="profileError" class="notification-hint" data-test="profile-error">
             Подробные данные не получены ({{ profileError }}) — показаны данные сессии.
           </p>
@@ -193,6 +196,7 @@ export default {
       connected, connectedAt, connectedFor, serverUrl,
       isLoading, errorMessage, confirmLogout, handleLogout,
       fmt: formatDateTime,
+      changePassword: () => router.push('/change-password'),
     };
   },
 };

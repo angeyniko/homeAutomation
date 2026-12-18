@@ -65,8 +65,13 @@ const current = readServiceConfig();
 
 // Для клиента; now — часы сервера: на устройстве пользователя они могут быть неверны
 // serverVersion — приложение сравнивает её со своей (экран «Настройки»: версии должны совпадать)
+// passwordMinLength — подсказка и проверка на странице смены пароля (AUTH_MIN_PASSWORD_LEN; проверяет всё равно сервер)
 function clientInfo(now = Date.now()) {
-  return { now, demo: current.demo, maintenance: current.maintenance, serverVersion: require('./version.js').VERSION };
+  return {
+    now, demo: current.demo, maintenance: current.maintenance,
+    serverVersion: require('./version.js').VERSION,
+    passwordMinLength: require('./authConfig.js').MIN_PASSWORD_LEN,
+  };
 }
 
 module.exports = { parseDate, parseUrl, readServiceConfig, clientInfo, ERRORS: current.errors };

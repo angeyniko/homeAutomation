@@ -38,7 +38,7 @@
 - `App.vue` — корень: спрайт иконок, `router-view`, popup, dropdown, действия меню; при `isAuthenticated` — `initializeSetpointsManager` → `config/initialize`.
 - `router/routes.js` — маршруты и `navigationGuard`.
 - `store/index.js` — корневой стор: менеджер уставок (`settingsData`), выбор пользователя, `showSetpoint`.
-- `store/modules/` — `auth`, `websocket`, `config`, `sortParams`, `settingsConfig`, `popup`, `dropdown`, `log`, `appearance` (тема фона), `video` (камеры, кадры по камерам, подписка), `notifications` (уведомления: конфигурация, статусы, экран, окно), `scenarios` (сценарии автоматизации: набор dID, правка с ожиданием ответа), `service` (демо-период и ТО из `loginSuccess.service`: после окончания демо — попап при каждом нажатии, слушатель `click` в `App.vue`; ТО — попап со ссылкой раз в месяц, отметка `maintenanceShown:<dID>:<логин>` в localStorage); `logger.js` — утилита, не модуль Vuex.
+- `store/modules/` — `auth`, `websocket`, `config`, `sortParams`, `settingsConfig`, `popup`, `dropdown`, `log`, `appearance` (тема фона), `video` (камеры, кадры по камерам, подписка), `notifications` (уведомления: конфигурация, статусы, экран, окно), `scenarios` (сценарии автоматизации: набор dID, правка с ожиданием ответа), `service` (демо-период, ТО и `passwordMinLength` из `loginSuccess.service`: после окончания демо — попап при каждом нажатии, слушатель `click` в `App.vue`; ТО — попап со ссылкой раз в месяц, отметка `maintenanceShown:<dID>:<логин>` в localStorage); `logger.js` — утилита, не модуль Vuex.
 - `store/classes/manageSetpoints.js` — класс `ManageSetpoints` (объект `settingsData`).
 - `utils/` — `timeUtils`, `timeFieldEditor`, `checkOverlap`, `jwt` (только `exp`), `sensorIcons`, `mainTabs` (вкладки главного экрана — единственный источник), `tone`, `scenarioModel` (сценарии: точки, черновик, проверка, текст), `scenarioTemplates` (шаблоны сценариев).
 - `components/` — `MainView` (оболочка), `MainBody`, `MainBodyValue`, `MainBodySettings` (+ `MainBodySchedule`, `MainBodyStatistic`), `SetpointScreen`, `NotificationScreen` (настройка уведомления), `NotificationPopup` (окно уведомлений), `ScenarioList` (экран «Сценарии»), `ScenarioEditor` (+ `ScenarioCondition`, `ScenarioAction`, `ScenarioPointSelect`, `DurationInput`), `SensorIcon`, `SensorIconSprite`, `CameraGrid` (+ `CameraCard`, `CameraScreen`), `TopNav`, `MenuDropdown`, `PopupMenu`, `AppLogin`, `AppProfile`, `AppSettings`, `AccessDenied`.
@@ -122,10 +122,11 @@
 | `/profile` | `AppProfile` | `AppProfile` (учётная запись, объект, подключение, Telegram, выход) | `requiredLevel: 1`, `title: 'Профиль'` |
 | `/preferences` | `AppSettings` | `AppSettings` (версия, тема фона, режим устройства) | `requiredLevel: 1`, `title: 'Настройки'` |
 | `/login` | `Login` | `AppLogin` | `public` |
+| `/change-password` | `ChangePassword` | `ChangePassword` (вне `MainView`, своя шапка; правила пароля на лету, минимум — `service/passwordMinLength` с сервера) | `requiredLevel: 1` |
 | `/access-denied` | `AccessDenied` | `AccessDenied` | — |
 | `/:pathMatch(.*)*` | — | redirect `/` | — |
 
-- `navigationGuard`: `public` → пропуск (авторизованного с `/login` — на `/`); нет `requiresAuth` → пропуск; не авторизован → `localStorage.redirectPath` + `/login`; `level` ниже максимального `requiredLevel` по matched → `/access-denied`.
+- `navigationGuard`: `public` → пропуск (авторизованного с `/login` — на `/`); нет `requiresAuth` → пропуск; не авторизован → `localStorage.redirectPath` + `/login`; временный пароль (`auth/mustChangePassword`) → `redirectPath` + `/change-password` с любого маршрута, кроме самой смены (после смены — на `redirectPath`, по желанию из профиля — назад в `/profile`); `level` ниже максимального `requiredLevel` по matched → `/access-denied`.
 - `redirectPath` перед использованием проверяется (`AppLogin.safeRedirect`: начинается с `/`, не с `//`).
 - Меню шапки (`MainView.openMenu` → `App.onDropdownSelect`): `profile`, `scenarios` (`/scenarios`, только уровень ≥ 2), `settings` (`/preferences`), `logout`. Пункт меню без обработчика не добавлять.
 - Заголовок шапки `MainView` на дочерних экранах — `meta.title` маршрута (иначе «Настройки» / «Панель управления»).
@@ -169,7 +170,7 @@
 ## Стили (`assets/mainStyle.css`)
 - Секции: переменные · база · каркас · главный экран · иконки · экран уставки · popup/dropdown · формы · настройки · медиа-запросы · LEGACY. Новый стиль — в свою секцию; `@media` — только в секции медиа-запросов, порядок брейкпоинтов важен.
 - Цвета и тени — только переменные `:root`. Тема фона — класс `bg-theme--<тема>` на `.app` (`appearance/bgThemeClass`; `.app` — у `MainView` и у страницы входа `AppLogin`), свой цвет — `--custom-bg-color`.
-- Прозрачность плашек — переменные `--glass` (плашки) и `--glass-strong` (выбранная плашка, кнопки) в блоке каждой темы `.app.bg-theme--<тема>`; значения по умолчанию — в `:root`. Новые плашки берут фон только из этих переменных, а не из своих `rgba`.
+- Прозрачность плашек — переменные `--glass` (плашки) и `--glass-strong` (выбранная плашка, кнопки) в блоке каждой темы `.app.bg-theme--<тема>`; значения по умолчанию — в `:root`. Новые плашки берут фон только из этих переменных, а не из своих `rgba`. Там же у темы: `--light_font` (основной текст), `--glass-muted-lift` (прибавка к прозрачности вторичного текста — новые приглушённые подписи пишут как `opacity: calc(0.6 + var(--glass-muted-lift, 0))`), `--sensor-time-color`, `text-shadow`. Изменения тем — комментарием в разделе «ТЕМА ОФОРМЛЕНИЯ» в `mainStyle.css`.
 - `public/style.css` — старый файл стилей, подключён в `public/index.html` поверх `mainStyle.css` (например, `.error { padding: 2rem }`). Новые правила в него не добавлять; если он мешает — перекрывать более точным селектором в `mainStyle.css`.
 - Динамические классы (`popup-${type}`) и классы vue-router не удалять как «неиспользуемые».
 
@@ -209,7 +210,7 @@
   - `window.localStorage` в jsdom не подменяется присваиванием — только `Object.defineProperty(window, 'localStorage', …)` или `jest.spyOn(Storage.prototype, …)`.
 
 ## Известные расхождения
-- Нет экрана смены пароля: маршрута `/change-password` и `ChangePassword.vue` нет, гард `mustChangePassword` не проверяет, сервер тоже не принуждает.
+- Сервер временный пароль не принуждает: данные отдаются и без смены, не пускает только гард клиента.
 - Не реализованы возможности сервера: оповещения (`type: 'message'`, `get/messages`), правка профиля (`updateProfile`), Telegram (`telegramLinkCode`, `telegramUnlink`). Чтение профиля (`auth/profile`) — страница `/profile` (`auth/fetchProfile`).
 - Страницы внутри каркаса `MainView` своей шапки не рисуют: заголовок общей шапки — `meta.title` маршрута (`/messages`, `/profile`, `/preferences`). Страницы с плашками — корень `.settings-page` → `.settings-container` → `.settings-group`.
 - Пункты меню шапки и уровни маршрутов совпадают: пункт, видный всем, ведёт на страницу уровня 1.

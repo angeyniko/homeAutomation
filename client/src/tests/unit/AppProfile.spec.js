@@ -88,6 +88,12 @@ describe('AppProfile', () => {
     expect(text(w, 'display-name')).toBe('Иван');
   });
 
+  test('кнопка «Сменить пароль» ведёт на /change-password', async () => {
+    const { w } = mountProfile();
+    await w.find('[data-test="change-password"]').trigger('click');
+    expect(mockPush).toHaveBeenCalledWith('/change-password');
+  });
+
   test('выход: подтверждение, logout и переход на /login', async () => {
     const { w, logout } = mountProfile();
     jest.spyOn(window, 'confirm').mockReturnValue(true);

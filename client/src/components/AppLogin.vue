@@ -124,10 +124,10 @@ export default {
         });
 
         // Приоритет: принудительная смена пароля > redirectPath (из guard) > '/'
-        const target = this.$store.getters['auth/mustChangePassword']
-          ? '/change-password'
-          : safeRedirect(localStorage.getItem('redirectPath'));
-        localStorage.removeItem('redirectPath');
+        // redirectPath при смене пароля не стираем — туда ChangePassword отправит после смены
+        const forced = this.$store.getters['auth/mustChangePassword'];
+        const target = forced ? '/change-password' : safeRedirect(localStorage.getItem('redirectPath'));
+        if (!forced) localStorage.removeItem('redirectPath');
 
         this.redirectTimer = setTimeout(() => this.$router.push(target), 400);
       } catch (err) {

@@ -121,6 +121,13 @@ const routes = [
     meta: { public: true },
   },
   {
+    // Смена своего пароля; при временном пароле гард не пускает никуда, кроме неё
+    path: '/change-password',
+    name: 'ChangePassword',
+    component: () => import('@/components/ChangePassword.vue'),
+    meta: { requiresAuth: true, requiredLevel: 1 },
+  },
+  {
     path: '/access-denied',
     name: 'AccessDenied',
     component: AccessDenied,
@@ -156,6 +163,12 @@ export const navigationGuard = (to, from, next) => {
   if (!isAuthenticated) {
     localStorage.setItem('redirectPath', to.fullPath);
     return next('/login');
+  }
+
+  // Временный пароль: пока не сменён — только страница смены пароля (куда шёл — запомним)
+  if (store.getters['auth/mustChangePassword'] && to.name !== 'ChangePassword') {
+    if (to.fullPath !== '/') localStorage.setItem('redirectPath', to.fullPath);
+    return next('/change-password');
   }
 
   // 3. Уровень доступа — максимальное требование из всех matched.

@@ -27,7 +27,7 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names.sort()).toEqual(
-      ['AccessDenied', 'AppProfile', 'AppSettings', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'ScenarioEditor', 'ScenarioNew', 'Scenarios'].sort(),
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'ScenarioEditor', 'ScenarioNew', 'Scenarios'].sort(),
     );
   });
 
@@ -66,6 +66,7 @@ describe('Router — конфигурация маршрутов', () => {
     { name: 'ScenarioNew',       path: '/scenarios/new',         requiredLevel: 2 },
     { name: 'ScenarioEditor',    path: '/scenarios/sc_1',        requiredLevel: 2 },
     { name: 'Messages',          path: '/messages',              requiredLevel: 1 },
+    { name: 'ChangePassword',    path: '/change-password',       requiredLevel: 1 },
     { name: 'Devices',           path: '/devices',               requiredLevel: 3 },
     { name: 'DeviceScan',        path: '/devices/scan',          requiredLevel: 3 },
     { name: 'DeviceNew',         path: '/devices/new',           requiredLevel: 3 },
@@ -119,9 +120,9 @@ describe('navigationGuard', () => {
   });
 
   /** Создаёт свежую копию navigationGuard с подменённым store */
-  function makeGuard({ isAuthenticated, level }) {
+  function makeGuard({ isAuthenticated, level, mustChangePassword = false }) {
     jest.doMock('@/store', () => ({
-      getters: { isAuthenticated, level },
+      getters: { isAuthenticated, level, 'auth/mustChangePassword': mustChangePassword },
     }));
     const { navigationGuard } = require('@/router/routes');
     return navigationGuard;
@@ -131,6 +132,27 @@ describe('navigationGuard', () => {
   function makeTo(path, meta = {}) {
     return { path, fullPath: path, matched: [{ meta }] };
   }
+
+  // ── Временный пароль ──
+  test('временный пароль: любой маршрут → /change-password, адрес запоминается', () => {
+    const guard = makeGuard({ isAuthenticated: true, level: 3, mustChangePassword: true });
+    const next = jest.fn();
+    guard({ ...makeTo('/devices', { requiresAuth: true, requiredLevel: 3 }), name: 'Devices' }, {}, next);
+    expect(next).toHaveBeenCalledWith('/change-password');
+    expect(localStorageMock.setItem).toHaveBeenCalledWith('redirectPath', '/devices');
+  });
+
+  test('временный пароль: сама страница смены пароля открывается; без флага — обычный доступ', () => {
+    const forced = makeGuard({ isAuthenticated: true, level: 1, mustChangePassword: true });
+    const next = jest.fn();
+    forced({ ...makeTo('/change-password', { requiresAuth: true, requiredLevel: 1 }), name: 'ChangePassword' }, {}, next);
+    expect(next).toHaveBeenCalledWith();
+    jest.resetModules();
+    const normal = makeGuard({ isAuthenticated: true, level: 1 });
+    const next2 = jest.fn();
+    normal({ ...makeTo('/profile', { requiresAuth: true, requiredLevel: 1 }), name: 'AppProfile' }, {}, next2);
+    expect(next2).toHaveBeenCalledWith();
+  });
 
   // ── Публичные маршруты ──
 

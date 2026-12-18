@@ -97,6 +97,15 @@ describe('AppLogin', () => {
     expect($router.push).toHaveBeenCalledWith('/change-password');
   });
 
+  test('смена пароля: redirectPath сохраняется — туда вернёт страница смены пароля', async () => {
+    localStorage.setItem('redirectPath', '/devices');
+    const { submit } = setup({ mustChangePassword: true });
+    await submit();
+    jest.advanceTimersByTime(400);
+    expect(localStorage.getItem('redirectPath')).toBe('/devices');
+    localStorage.removeItem('redirectPath');
+  });
+
   test.each([
     ['BAD_CREDENTIALS', 'неважно', 'Неверный логин или пароль'],
     ['LOCKED', 'Слишком много попыток. Повторите через 60 сек', 'Слишком много попыток. Повторите через 60 сек'],

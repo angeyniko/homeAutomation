@@ -1,6 +1,6 @@
 // store/modules/service.js
 // Демонстрационный период и техническое обслуживание. Данные приходят в loginSuccess:
-//   service: { now, demo: { endsAt } | null, maintenance: { dueAt, url } | null, serverVersion } — время в мс.
+//   service: { now, demo: { endsAt } | null, maintenance: { dueAt, url } | null, serverVersion, passwordMinLength } — время в мс.
 // serverVersion — версия сервера: «Настройки» сравнивают её с версией приложения (должны совпадать).
 // Демо закончилось  → информационный попап при каждом нажатии (действие не блокируется).
 // Наступила дата ТО → попап со ссылкой раз в месяц; отметка — в localStorage, когда пользователь его закрыл.
@@ -54,6 +54,7 @@ export default {
     clockOffset: 0,
     ack: null, // { key, dueAt, shownAt } — на случай недоступного localStorage
     serverVersion: null,
+    passwordMinLength: 8,  // AUTH_MIN_PASSWORD_LEN сервера (приходит в loginSuccess.service)
   }),
 
   mutations: {
@@ -65,6 +66,8 @@ export default {
       state.demo = Number.isFinite(endsAt) ? { endsAt } : null;
       state.maintenance = Number.isFinite(dueAt) ? { dueAt, url: safeUrl(info.maintenance.url) } : null;
       state.serverVersion = typeof info?.serverVersion === 'string' ? info.serverVersion.slice(0, 32) : null;
+      const minLen = Number(info?.passwordMinLength);
+      state.passwordMinLength = Number.isInteger(minLen) && minLen >= 1 && minLen <= 72 ? minLen : 8;
     },
     SET_ACK(state, ack) { state.ack = ack; },
     RESET(state) {
@@ -125,5 +128,6 @@ export default {
   getters: {
     maintenance: (state) => state.maintenance,
     serverVersion: (state) => state.serverVersion,
+    passwordMinLength: (state) => state.passwordMinLength,
   },
 };
