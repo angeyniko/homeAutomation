@@ -599,7 +599,7 @@ findmnt /serve                 # ext4 — не overlay
 `.configData/<dID>_camera_alerts.json` — файл создаётся при первой правке; до неё камеры работают как раньше
 (только видео в Telegram). Новых переменных `conf.env` нет. Описание — [server/docs/camera-alerts.md](server/docs/camera-alerts.md).
 
-**Свои названия параметров (после 0.0.3.8).** Хранятся в `.configData/<dID>_titles.json` — файл создаётся при
+**Свои названия параметров (0.0.3.9).** Хранятся в `.configData/<dID>_titles.json` — файл создаётся при
 первом переименовании; `devices.json` и потоки Node-RED не меняются. Описание — [server/docs/param-titles.md](server/docs/param-titles.md).
 
 ---
