@@ -2,6 +2,8 @@
 // Вход по msg.topic:
 //   scenarios/file   — файл сценариев (payload — текст), при старте и по кнопке;
 //   post/scenarios   — сценарии с сервера (payload — сообщение сервера), сохраняются в файл;
+//   modes/file       — файл режимов работы (payload — текст), при старте и по кнопке;
+//   post/modes       — режимы с сервера { active: [id] }, сохраняются в файл режимов;
 //   config           — новая конфигурация устройств: сценарии разбираются заново;
 //   values           — значения точек от «Нормализации»: payload [{ key, value }], msg.ts;
 //   post/setpoints, post/system — ручная команда (приложение, Telegram): переопределение
@@ -9,14 +11,15 @@
 //   tick             — таймер: время суток, forSec, stale, задержки, повторы;
 //   dump             — состояние сценариев в отладку.
 // Действия выполняются по переходу условия: стало истинным — then, ложным — else.
-// Выход 1 → «Команды» (devCommand); 2 → «Оповещение»; 3 → запись файла сценариев; 4 → журнал.
+// Выход 1 → «Команды» (devCommand); 2 → «Оповещение»; 3 → запись файлов сценариев и режимов; 4 → журнал.
+// Режимы — точки mode|<id> (true/false) в S.values: смена режима пересчитывает сценарии с этим условием.
 // @include _common
 // @include _scenario
 
 const STARTUP_GRACE_MS = 60 * 1000; // после старта onUnknown: 'else' не срабатывает, ждём данные
 const LOG_SIZE = 200;
 const now = Date.now();
-const out = [[], [], null, []];
+const out = [[], [], [], []];
 
 function getS() {
   let s = flow.get('scn');
@@ -78,6 +81,21 @@ function parseRaw(p) {
     }
   }
   return p && typeof p === 'object' ? p : undefined;
+}
+
+// ── Режимы работы ─────────────────────────────────────────────────────
+// Ключи mode|<id>, значение которых изменилось; null — режимы не изменились
+function applyModes(active, source) {
+  const ts = now;
+  const changed = [];
+  for (const [key, value] of Object.entries(SCN.modeValues(active))) {
+    const prev = S.values[key];
+    if (!prev || prev.value !== value) changed.push(key);
+    S.values[key] = { value, ts };
+  }
+  S.modes = (Array.isArray(active) ? active : []).filter((id) => SCN.MODES.includes(id));
+  log('*', 'режимы', `${source}: ${S.modes.length ? S.modes.join(', ') : 'ни один не выбран'}`, changed.length > 0);
+  return changed.length ? changed : null;
 }
 
 // ── Команды ───────────────────────────────────────────────────────────
@@ -293,8 +311,22 @@ if (topic === 'scenarios/file') {
   // Копия на случай работы без сервера. Путь — не только из узла «Путь к файлу сценариев»:
   // при старте Node-RED сервер присылает сценарии раньше, и копия оставалась устаревшей
   const file = flow.get('scnFile') || scenariosFilePath();
-  out[2] = { filename: file, payload: JSON.stringify(raw, null, 2) };
+  out[2].push({ filename: file, payload: JSON.stringify(raw, null, 2) });
   evalAll = true;
+} else if (topic === 'modes/file') {
+  const raw = parseRaw(msg.payload);
+  if (raw === undefined) return null;
+  // Как и сценарии: копия с сервера важнее файла
+  if (S.modesSource === 'server') return null;
+  S.modesSource = 'file';
+  changedKeys = applyModes(raw && raw.active, 'файл') || [];
+} else if (topic === 'post/modes') {
+  const raw = msg.payload && msg.payload.payload;
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.active)) return null;
+  S.modesSource = 'server';
+  changedKeys = applyModes(raw.active, 'сервер') || [];
+  // Копия для работы без сервера: после перезапуска режимы восстанавливаются из файла, а не сбрасываются
+  out[2].push({ filename: modesFilePath(), payload: JSON.stringify({ active: S.modes, changedAt: raw.changedAt || null, changedBy: raw.changedBy || null }, null, 2) });
 } else if (topic === 'config') {
   if (S.raw) load(S.raw, 'новая конфигурация устройств');
   S.st = {};
@@ -323,7 +355,7 @@ if (topic === 'scenarios/file') {
     };
   }) : [];
   return [null, null, null, { topic: 'Сценарии', payload: {
-    source: S.source || null, scenarios: list, invalid: c ? c.invalid : {}, claims: S.claims,
+    source: S.source || null, modes: S.modes || null, modesSource: S.modesSource || null, scenarios: list, invalid: c ? c.invalid : {}, claims: S.claims,
     values: Object.keys(S.values).length, log: S.log.slice(-30),
   } }];
 }
@@ -345,4 +377,4 @@ if (S.compiled && nr) {
   });
 }
 
-return [out[0].length ? out[0] : null, out[1].length ? out[1] : null, out[2], out[3].length ? out[3] : null];
+return [out[0].length ? out[0] : null, out[1].length ? out[1] : null, out[2].length ? out[2] : null, out[3].length ? out[3] : null];

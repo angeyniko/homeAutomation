@@ -1,6 +1,6 @@
 <!-- components/ScenarioCondition.vue -->
 <!-- Узел условия сценария (рекурсивный): группа «все (И)» / «любое (ИЛИ)» с вложенными узлами или лист —
-     параметр, время суток, дни недели, даты. Отрицание { not: узел } показывается как переключатель «НЕ»
+     параметр, время суток, дни недели, даты, режим работы. Отрицание { not: узел } показывается как переключатель «НЕ»
      у самого узла. Изменения не мутируют props: узел целиком уходит событием update (так же вверх по дереву).
      Корень (root) — всегда группа, без «НЕ» и удаления. Формат — docs/scenarios.md, раздел 3.3. -->
 <template>
@@ -53,6 +53,7 @@
         <button type="button" class="notification-add" data-test="add-time" @click="addChild('time')">+ Время</button>
         <button type="button" class="notification-add" data-test="add-days" @click="addChild('days')">+ Дни</button>
         <button type="button" class="notification-add" data-test="add-dates" @click="addChild('dates')">+ Даты</button>
+        <button type="button" class="notification-add" data-test="add-mode" @click="addChild('mode')">+ Режим</button>
         <button v-if="depth < maxDepth - 1" type="button" class="notification-add" data-test="add-group" @click="addChild('group')">+ Группа</button>
       </div>
     </template>
@@ -144,6 +145,22 @@
       <span v-if="inner.time.from > inner.time.to" class="notification-hint">через полночь</span>
     </div>
 
+    <!-- Режим работы: «НЕ» — режим выключен -->
+    <template v-else-if="kind === 'mode'">
+      <div class="notification-chips">
+        <button
+          v-for="m in modes"
+          :key="m.id"
+          type="button"
+          class="notification-chip"
+          :class="{ active: inner.mode === m.id }"
+          :data-test="`mode-${m.id}`"
+          @click="patch({ mode: m.id })"
+        >{{ m.icon }} {{ m.title }}</button>
+      </div>
+      <p class="notification-hint">{{ negated ? 'Выполнено, когда режим выключен.' : 'Выполнено, пока режим включён; «НЕ» — когда выключен.' }}</p>
+    </template>
+
     <!-- Дни недели -->
     <div v-else-if="kind === 'days'" class="notification-chips">
       <button
@@ -184,10 +201,11 @@ import ScenarioPointSelect from './ScenarioPointSelect.vue';
 import DurationInput from './DurationInput.vue';
 import {
   OPS, BOOL_OPS, HYST_OPS, RANGE_OPS, WEEK_DAYS, MAX_DEPTH,
-  kindOf, findPoint, newPointCond, newTime, newDays, newDates, newGroup,
+  kindOf, findPoint, newPointCond, newTime, newDays, newDates, newGroup, newMode,
 } from '@/utils/scenarioModel';
+import { MODES } from '@/utils/modes';
 
-const TITLES = { point: 'Параметр', time: 'Время суток', days: 'Дни недели', dates: 'Даты', not: 'НЕ' };
+const TITLES = { point: 'Параметр', time: 'Время суток', days: 'Дни недели', dates: 'Даты', mode: 'Режим работы', not: 'НЕ' };
 const YEAR = '2000'; // для поля даты «каждый год» (високосный — есть 29 февраля)
 
 export default {
@@ -204,6 +222,7 @@ export default {
   data() {
     return {
       weekDays: WEEK_DAYS,
+      modes: MODES,
       maxDepth: MAX_DEPTH,
       groupKinds: [{ kind: 'all', label: 'Все (И)' }, { kind: 'any', label: 'Любое (ИЛИ)' }],
     };
@@ -286,6 +305,7 @@ export default {
         time: newTime,
         days: newDays,
         dates: newDates,
+        mode: () => newMode(),
         group: () => newGroup(this.kind === 'all' ? 'any' : 'all', [newPointCond(first)]),
       }[type];
       this.patch({ [this.kind]: [...this.items, make()] });

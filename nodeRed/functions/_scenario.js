@@ -11,6 +11,10 @@ const SCN = (() => {
   const REQUESTS = ['sensors', 'system', 'setpoints'];
   const OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'ne', 'between', 'outside', 'stale'];
   const SEVERITIES = ['info', 'ok', 'warning', 'alarm'];
+  // Режимы работы объекта (сервер: services/modeStore.js). Значение — точка mode|<id> (true/false):
+  // её задаёт сервер (post/modes) или файл режимов; пока режимы неизвестны — условие «неизвестно»
+  const MODES = ['home', 'guard', 'eco', 'normal'];
+  const modeKey = (id) => `mode|${id}`;
   const LIMITS = { scenarios: 100, depth: 6, nodes: 50, actions: 20, items: 20, sec: 7 * 86400 };
   const DEFAULTS = { tzOffsetMin: 180, manualOverrideSec: 3600, maxCommandsPerMin: 6 };
 
@@ -160,7 +164,16 @@ const SCN = (() => {
       }
       return cmp;
     }
-    errs.push(`${where}: неизвестный вид (all, any, not, point, time, days, dates)`);
+    if (c.mode !== undefined) {
+      if (!MODES.includes(c.mode)) {
+        errs.push(`${where}: mode — ${MODES.join(', ')}`);
+        return null;
+      }
+      const key = modeKey(c.mode);
+      refs.add(key);
+      return { ...node, k: 'mode', key };
+    }
+    errs.push(`${where}: неизвестный вид (all, any, not, point, time, days, dates, mode)`);
     return null;
   }
 
@@ -378,6 +391,10 @@ const SCN = (() => {
         const d = l.monthDay;
         return node.from <= node.to ? (d >= node.from && d <= node.to) : (d >= node.from || d <= node.to);
       }
+      case 'mode': {
+        const v = ctx.values[node.key];
+        return v ? v.value === true : null;
+      }
       case 'stale': {
         const v = ctx.values[node.key];
         return ctx.now - (v ? v.ts : ctx.startedAt) > node.sec * 1000;
@@ -420,5 +437,13 @@ const SCN = (() => {
     return act.offset ? undefined : rv.value;
   }
 
-  return { compile, compileScenario, evaluate, actionValue, local, LIMITS, DEFAULTS };
+  // Режимы → значения точек mode|<id>: { key: true/false }; неизвестные id отбрасываются
+  function modeValues(active) {
+    const on = new Set(Array.isArray(active) ? active : []);
+    const res = {};
+    for (const id of MODES) res[modeKey(id)] = on.has(id);
+    return res;
+  }
+
+  return { compile, compileScenario, evaluate, actionValue, local, modeValues, MODES, LIMITS, DEFAULTS };
 })();

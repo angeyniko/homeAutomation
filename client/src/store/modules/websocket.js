@@ -240,6 +240,9 @@ export default {
         // Оповещения, пропущенные за время обрыва (сервер помнит последние) — в журнал, без карточек
         Promise.resolve(dispatch('messages/request', null, { root: true }))
           .catch((e) => logger.error('[WebSocket] - onConnected - оповещения:', e.message));
+        // Режимы работы — для строки режимов на главном экране
+        Promise.resolve(dispatch('modes/request', null, { root: true }))
+          .catch((e) => logger.error('[WebSocket] - onConnected - режимы:', e.message));
         // Список камер — сразу: от него зависит, показывать ли вкладку «Видеонаблюдение»
         Promise.resolve(dispatch('video/requestCameras', null, { root: true }))
           .catch((e) => logger.error('[WebSocket] - onConnected - список камер:', e.message));
@@ -347,10 +350,11 @@ export default {
         if (type === 'response') {
           // videoCameras / videoSnapshot / videoSubscribeSuccess — модуль video,
           // notification / notificationStatus / notificationSnapshot / notificationSuccess — notifications,
-          // scenarios / scenariosSuccess — scenarios, остальное — config
+          // scenarios / scenariosSuccess — scenarios, modes / modesSuccess — modes, остальное — config
           const handled = await dispatch('video/handleResponse', response, { root: true })
             || await dispatch('notifications/handleResponse', response, { root: true })
             || await dispatch('scenarios/handleResponse', response, { root: true })
+            || await dispatch('modes/handleResponse', response, { root: true })
             || await dispatch('messages/handleResponse', response, { root: true })
             || await dispatch('devices/handleResponse', response, { root: true })
             || await dispatch('users/handleResponse', response, { root: true });

@@ -37,6 +37,8 @@ jest.mock('../../services/notificationService', () => ({ get: () => mockNotifica
 const mockNotificationStore = { list: jest.fn(), readStatus: jest.fn() };
 const mockScenarioService = { applyChange: jest.fn() };
 jest.mock('../../services/scenarioService', () => ({ get: () => mockScenarioService }));
+const mockModeService = { getState: jest.fn(), change: jest.fn() };
+jest.mock('../../services/modeService', () => ({ get: () => mockModeService }));
 const mockScenarioStore = { read: jest.fn() };
 jest.mock('../../services/scenarioStore', () => ({
   createScenarioStore: () => mockScenarioStore,
@@ -443,5 +445,29 @@ describe('сценарии', () => {
     const r2 = await post('scenarios', { action: 'edit', configData: {} });
     expect(sent('scenariosError')[5]).toEqual({ message: 'Неверный сценарий', code: 'BAD_SCENARIO', action: 'edit' });
     expect(r2).toMatchObject({ ok: false, code: 'BAD_SCENARIO' });
+  });
+});
+
+describe('режимы работы', () => {
+  const get = (request, payload = {}) => handleGet('c1', { type: 'get', request, name: 'd1', payload });
+
+  test('get/modes — состояние службы', async () => {
+    mockModeService.getState.mockResolvedValueOnce({ active: ['home'], history: [] });
+    await get('modes');
+    expect(mockModeService.getState).toHaveBeenCalledWith('d1');
+    expect(sent('modes')[5]).toEqual({ active: ['home'], history: [] });
+  });
+
+  test('post/modes: { mode, on } или { active } — службе с автором; подтверждение или ошибка с кодом', async () => {
+    mockModeService.change.mockResolvedValueOnce({ changed: true, delivered: 1, state: { active: ['guard'] } });
+    const r = await post('modes', { mode: 'guard', on: true, extra: 1 });
+    expect(mockModeService.change).toHaveBeenCalledWith('d1', { mode: 'guard', on: true }, expect.objectContaining({ username: 'boss' }), 'app');
+    expect(sent('modesSuccess')[5]).toEqual({ changed: true, active: ['guard'], delivered: 1 });
+    expect(r).toEqual({ ok: true });
+    mockModeService.change.mockRejectedValueOnce(Object.assign(new Error('Нельзя'), { code: 'MODE_CONFLICT' }));
+    const r2 = await post('modes', { active: ['home', 'guard'] });
+    expect(mockModeService.change).toHaveBeenLastCalledWith('d1', { active: ['home', 'guard'] }, expect.anything(), 'app');
+    expect(sent('modesError')[5]).toEqual({ message: 'Нельзя', code: 'MODE_CONFLICT' });
+    expect(r2).toMatchObject({ ok: false, code: 'MODE_CONFLICT' });
   });
 });

@@ -25,6 +25,8 @@ function setup({ authenticated = false, failInit = false } = {}) {
     popupHide: jest.fn(),
     dropdownHide: jest.fn(),
     logout: track('auth/logout'),
+    requestCameras: jest.fn(() => Promise.resolve()),
+    requestModes: jest.fn(() => Promise.resolve()),
   };
   const store = createStore({
     state: { token: authenticated ? 't' : '' },
@@ -34,6 +36,8 @@ function setup({ authenticated = false, failInit = false } = {}) {
     modules: {
       config: { namespaced: true, actions: { initialize: actions.configInitialize } },
       auth: { namespaced: true, actions: { logout: actions.logout } },
+      video: { namespaced: true, actions: { requestCameras: actions.requestCameras } },
+      modes: { namespaced: true, actions: { request: actions.requestModes } },
       popup: {
         namespaced: true,
         getters: { popupIsVisible: () => false, popupMessage: () => '', popupType: () => 'info', popupLink: () => null, popupKey: () => '' },
@@ -72,6 +76,15 @@ describe('App: инициализация сессии', () => {
     store.commit('SET_TOKEN', 'new-token');
     await flushPromises();
     expect(calls).toEqual(['initializeSetpointsManager', 'config/initialize']);
+  });
+
+  test('вход через форму — запрашивается список камер (вкладка «Видеонаблюдение»)', async () => {
+    const { store, actions } = setup({ authenticated: false });
+    expect(actions.requestCameras).not.toHaveBeenCalled();
+    store.commit('SET_TOKEN', 'new-token');
+    await flushPromises();
+    expect(actions.requestCameras).toHaveBeenCalledTimes(1);
+    expect(actions.requestModes).toHaveBeenCalledTimes(1); // строка режимов на главном экране
   });
 
   test('ошибка загрузки конфигурации — предупреждение пользователю', async () => {

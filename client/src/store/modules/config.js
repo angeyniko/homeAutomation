@@ -397,6 +397,10 @@ export default {
         await dispatch('scenarios/handleError', response.payload || {}, { root: true });
         return;
       }
+      if (request === 'modesError') {
+        await dispatch('modes/handleError', response.payload || {}, { root: true });
+        return;
+      }
 
       // Ошибку правки устройства показывает редактор (ждёт ответа, выводит замечания Node-RED)
       if (request === 'devicesEditError') {

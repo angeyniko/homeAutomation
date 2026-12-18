@@ -43,7 +43,15 @@ const routes = [
         path: 'scenarios',
         name: 'Scenarios',
         component: () => import('@/components/ScenarioList.vue'),
-        meta: { requiresAuth: true, requiredLevel: 2, title: 'Сценарии' },
+        // Заголовок переключает «Сценарии ↔ Режимы» (как вкладки главного экрана)
+        meta: { requiresAuth: true, requiredLevel: 2, title: 'Сценарии', switchTo: 'Modes' },
+      },
+      {
+        // Режимы работы объекта: видят все (уровень 1 — без переключения и без списка сценариев)
+        path: 'modes',
+        name: 'Modes',
+        component: () => import('@/components/ModeList.vue'),
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Режимы', switchTo: 'Scenarios' },
       },
       {
         path: 'scenarios/new',

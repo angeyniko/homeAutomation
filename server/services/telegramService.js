@@ -34,6 +34,7 @@ const COMMANDS = [
   { command: 'info', description: 'Состояние объекта' },
   { command: 'set', description: 'Изменить уставку' },
   { command: 'alarm', description: 'Уведомления' },
+  { command: 'mode', description: 'Режимы работы' },
   { command: 'photo', description: 'Кадры камер' },
   { command: 'object', description: 'Выбрать объект' },
   { command: 'help', description: 'Справка' },
@@ -48,6 +49,7 @@ const HELP_TEXT = [
   '   кнопками или /set спальня температура 22.5 · /set гостиная насос on',
   '   изменение всегда подтверждается кнопкой',
   '/alarm — уведомления: /alarm активные · /alarm все',
+  '/mode — режимы работы (Все дома, Охрана, Эко, Норма): кнопками или /mode охрана вкл',
   '/photo — кадры камер: /photo все · /photo ворота',
   '/object — выбрать объект, если чат подключён к нескольким',
   '',
@@ -405,8 +407,8 @@ function createTelegramService({
 
   async function handleCommand(m, cmd, arg, users) {
     const chatId = String(m.chat.id);
-    // Команды объекта (/info, /set, /alarm, /photo, /object) — telegramCommands
-    if (commands && ['info', 'set', 'alarm', 'photo', 'object'].includes(cmd)) {
+    // Команды объекта (/info, /set, /alarm, /photo, /mode, /object) — telegramCommands
+    if (commands && ['info', 'set', 'alarm', 'photo', 'mode', 'object'].includes(cmd)) {
       if (!users.length) return reply(chatId, 'Чат не подключён. Отправьте любое сообщение, чтобы подключиться.');
       return commands.command(chatId, cmd, arg, users);
     }
@@ -755,6 +757,7 @@ function init({ forward, executeCommand } = {}) {
     executeCommand: executeCommand || (async () => ({ ok: false, error: 'Изменение недоступно' })),
     requiredLevel: (request) => cfg.REQUIRED_LEVEL.post[request] ?? cfg.REQUIRED_LEVEL.post._default,
     contextStore: fileBlockStore(nc.TELEGRAM_CHATS_FILE),
+    modes: require('./modeService.js').get(),
   });
   instance = createTelegramService({
     bot,

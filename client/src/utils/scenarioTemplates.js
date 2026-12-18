@@ -138,6 +138,34 @@ export const TEMPLATES = [
     },
   },
   {
+    key: 'guard',
+    title: 'Охрана: движение',
+    hint: 'Режим «Охрана» и сработал датчик — тревога (режимы переключаются на экране «Режимы»)',
+    build(o) {
+      const motion = first(o, (p) => /^d(Motion|Occup|Pir|Door|Contact)/i.test(p.item), (p) => p.section === 'sensors' && p.type === 'bool');
+      return make('Охрана: движение', {
+        priority: 90,
+        when: { all: [{ mode: 'guard' }, { point: refOf(motion), op: 'eq', value: true }] },
+        then: [{ notify: 'Охрана: сработал датчик', severity: 'alarm' }],
+        else: [],
+        options: { repeatSec: 300 },
+      });
+    },
+  },
+  {
+    key: 'eco',
+    title: 'Эко-уставка',
+    hint: 'Режим «Эко» — пониженная уставка, иначе обычная',
+    build(o) {
+      const sp = pickSetpointNum(o);
+      return make('Эко: отопление', {
+        when: { all: [{ mode: 'eco' }] },
+        then: [set(sp, 18)],
+        else: [set(sp, 21)],
+      });
+    },
+  },
+  {
     key: 'empty',
     title: 'С нуля',
     hint: 'Пустой сценарий: условия и действия добавить самому',

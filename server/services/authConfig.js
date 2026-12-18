@@ -74,6 +74,7 @@ const REQUIRED_LEVEL = {
     videoSnapshot: 1,
     videoCameras: 1,
     videoStatus: 3,
+    modes: 1,          // режимы работы объекта — видят все
   },
   post: {
     _default: 1,
@@ -82,6 +83,7 @@ const REQUIRED_LEVEL = {
     sensors: 1,
     wsConnect: 1,
     videoSubscribe: 1,
+    modes: 2,          // переключение режимов (Все дома, Охрана, Эко, Норма)
     addschedules: 2,
     delschedules: 2,
     updateschedules: 2,
@@ -150,6 +152,8 @@ module.exports = {
     // Конфигурацию уведомлений и сценариев рассылают службы после записи (всем, включая автора;
     // сценарии — ещё и Node-RED)
     'notification', 'scenarios',
+    // Режимы рассылает modeService (всем Vue объекта и Node-RED)
+    'modes',
     // Правку устройств сервер сам передаёт Node-RED и ждёт ответа; описание рассылает deviceCatalog
     'devicesEdit',
     'devicesScan',

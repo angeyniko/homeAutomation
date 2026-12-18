@@ -6,6 +6,7 @@
 //   /photo [все | камера]        — кадры камер
 //   /alarm [активные | все]      — уведомления
 //   /set [комната параметр значение]  — изменить уставку или переключатель «Состояния устройств»
+//   /mode [режим [вкл|выкл]]     — режимы работы (Все дома, Охрана, Эко, Норма): показать, переключить
 //
 // Аргументы — через пробел, без них — кнопки (inline keyboard). /set всегда заканчивается
 // подтверждением кнопкой; запись идёт тем же путём, что из приложения (executeCommand →
@@ -14,12 +15,13 @@
 //
 // callback_data кнопок (до 64 байт): o:<dID> · i:a | i:c | i:r:<room> | i:n:<номер параметра> ·
 // p:a | p:<cameraId> · a:on | a:all · s:r:<room> | s:i:<room>:<sp|sy>:<item> | s:d:<±шаг> |
-// s:b:<1|0> | s:ok | s:x
+// s:b:<1|0> | s:ok | s:x · m:<режим>:<1|0>
 'use strict';
 
 const logger = require('./logger.js');
 const ov = require('./objectView.js');
 const rules = require('./notificationRules.js');
+const modeDefs = require('./modeStore.js');
 
 const SET_TTL_MS = 5 * 60 * 1000;
 const SEC = { sp: 'setpoints', sy: 'system' };
@@ -48,6 +50,7 @@ function createTelegramCommands({
   cameras,                  // { list(dID, level) → [{ id, title, status }], frame(dID, cameraId) → { jpeg, timestamp, title } | null }
   executeCommand,           // async ({ dID, message }) → { ok, via, value?, error? }
   requiredLevel = () => 1,  // (request) → минимальный уровень (REQUIRED_LEVEL.post)
+  modes = null,             // { getState(dID) → { active, changedAt, changedBy }, change(dID, { mode, on }, actor, 'telegram') }
   contextStore = null,      // { load(), save(data) } — выбранный объект чата
   now = Date.now,
 }) {
@@ -209,7 +212,21 @@ function createTelegramCommands({
     return `${iv}; ${pr}`;
   }
 
-  async function alarm(chatId, obj, arg) {
+  // Уведомлений нет: объяснить, чей объект смотрит чат, — частая причина «в приложении есть, тут нет»
+  function noNotificationsText(obj, users) {
+    const others = objects(users || []).filter((o) => o.dID !== obj.dID).map((o) => o.dID);
+    return [
+      `Для объекта <b>${escapeHtml(obj.dID)}</b> уведомлений по условиям нет ` +
+        `(чат подключён учётной записью <b>${escapeHtml(obj.username)}</b>).`,
+      others.length
+        ? `Чат подключён и к другим объектам: ${others.map(escapeHtml).join(', ')} — сменить: /object`
+        : 'Уведомления настраиваются в приложении у параметра (🔔) под учётной записью этого объекта. ' +
+          'Если в приложении вы входите под записью другого объекта — подключите её к боту (Профиль → Telegram).',
+      'В Telegram приходят уведомления с каналом «Telegram» или «Веб + Telegram».',
+    ].join('\n');
+  }
+
+  async function alarm(chatId, obj, arg, users) {
     if (!arg) return ui.send(chatId, 'Какие уведомления показать?', keyboard([btn('🚨 Активные', 'a:on'), btn('📋 Все', 'a:all')], 2));
     const items = (await notificationStore.list(obj.dID)) || {};
     const status = (await notificationStore.readStatus(obj.dID)) || {};
@@ -223,7 +240,7 @@ function createTelegramCommands({
     }
     if (isWord(arg, WORDS_ALL)) {
       const list = Object.values(items);
-      if (!list.length) return ui.send(chatId, `Уведомления не настроены (объект <b>${escapeHtml(obj.dID)}</b>).`);
+      if (!list.length) return ui.send(chatId, noNotificationsText(obj, users));
       const lines = list.map((it) => {
         const on = status[it.id]?.status === 'ON';
         const place = [it.roomTitle || it.group || it.room, it.title || it.item].filter(Boolean).join(' · ');
@@ -458,8 +475,70 @@ function createTelegramCommands({
       `${res.via && res.via !== 'config' ? ' (устройство подтвердило)' : ''}`);
   }
 
+  // ── /mode ────────────────────────────────────────────────────────────
+  const WORDS_ON = ['вкл', 'включить', 'on', '1', 'да'];
+  const WORDS_OFF = ['выкл', 'выключить', 'off', '0', 'нет'];
+
+  function modesText(obj, state, note = '') {
+    const lines = modeDefs.MODES.map((m) => `${state.active.includes(m.id) ? '✅' : '▫️'} ${m.icon} ${escapeHtml(m.title)}`);
+    const who = state.changedBy ? `, ${escapeHtml(state.changedBy)}` : '';
+    return [
+      ...(note ? [note, ''] : []),
+      `<b>Режимы работы</b> · ${escapeHtml(obj.dID)}`,
+      ...lines,
+      state.changedAt ? `🕒 изменено ${escapeHtml(mskTime(state.changedAt))}${who}` : '',
+    ].filter(Boolean).join('\n');
+  }
+
+  function modesKeyboard(state) {
+    return keyboard(modeDefs.MODES.map((m) => {
+      const on = state.active.includes(m.id);
+      return btn(`${on ? '✅' : '▫️'} ${m.title}`, `m:${m.id}:${on ? 0 : 1}`);
+    }), 2);
+  }
+
+  // Режим по слову: «охрана», «охр», «guard», «все дома», «дома»
+  function findMode(text) {
+    const w = ov.norm(text);
+    if (!w) return null;
+    return modeDefs.MODES.find((m) => m.id === w || ov.norm(m.title) === w || ov.norm(m.title).split(' ').some((x) => x.startsWith(w)) || ov.norm(m.title).startsWith(w)) || null;
+  }
+
+  async function switchMode(chatId, obj, modeId, on, messageId = null) {
+    if (obj.level < requiredLevel('modes')) {
+      return ui.send(chatId, `⛔ Недостаточно прав: переключение режимов доступно с уровня ${requiredLevel('modes')}, ` +
+        `у учётной записи <b>${escapeHtml(obj.username)}</b> — уровень ${obj.level}.`);
+    }
+    try {
+      const res = await modes.change(obj.dID, { mode: modeId, on }, { username: obj.username, level: obj.level }, 'telegram');
+      const def = modeDefs.MODES.find((m) => m.id === modeId);
+      const note = res.changed ? `${def.icon} ${escapeHtml(def.title)} — ${on ? 'включён' : 'выключен'}` : 'Без изменений.';
+      if (messageId) return ui.edit(chatId, messageId, modesText(obj, res.state, note), modesKeyboard(res.state));
+      return ui.send(chatId, modesText(obj, res.state, note), modesKeyboard(res.state));
+    } catch (e) {
+      logger.logErrorMessage(`[telegramCommands] - /mode ${obj.dID}: ${e.message}`);
+      return ui.send(chatId, `❌ Режим не изменён: ${escapeHtml(e.message)}`);
+    }
+  }
+
+  async function mode(chatId, obj, arg) {
+    if (!modes) return ui.send(chatId, 'Режимы недоступны.');
+    if (!arg) {
+      const state = await modes.getState(obj.dID);
+      return ui.send(chatId, modesText(obj, state), obj.level >= requiredLevel('modes') ? modesKeyboard(state) : undefined);
+    }
+    const words = arg.split(/\s+/);
+    const last = ov.norm(words.at(-1));
+    const explicit = WORDS_ON.includes(last) ? true : WORDS_OFF.includes(last) ? false : null;
+    const def = findMode((explicit === null ? words : words.slice(0, -1)).join(' '));
+    if (!def) return ui.send(chatId, `Режим «${escapeHtml(arg)}» не найден. Режимы: ${modeDefs.MODES.map((m) => m.title).join(', ')}.`);
+    const state = await modes.getState(obj.dID);
+    const on = explicit === null ? !state.active.includes(def.id) : explicit;
+    return switchMode(chatId, obj, def.id, on);
+  }
+
   // ── Маршрутизация ────────────────────────────────────────────────────
-  const COMMANDS = { info, photo, alarm, set };
+  const COMMANDS = { info, photo, alarm, set, mode };
 
   async function runCommand(chatId, cmd, arg, users) {
     if (cmd === 'object') {
@@ -469,7 +548,7 @@ function createTelegramCommands({
     const fn = COMMANDS[cmd];
     if (!fn) return false;
     if (cmd !== 'set') pendingSet.delete(chatId);
-    return withObject(chatId, users, cmd, arg, (obj) => fn(chatId, obj, arg));
+    return withObject(chatId, users, cmd, arg, (obj) => fn(chatId, obj, arg, users));
   }
 
   // Команда: true — обработана здесь
@@ -531,6 +610,10 @@ function createTelegramCommands({
     }
     if (kind === 'p') return runCommand(chatId, 'photo', a === 'a' ? 'все' : [a, b].filter(Boolean).join(':'), users);
     if (kind === 'a') return runCommand(chatId, 'alarm', a === 'on' ? 'активные' : 'все', users);
+    if (kind === 'm') {
+      if (!modes || !modeDefs.MODE_IDS.includes(a)) return true;
+      return withObject(chatId, users, 'mode', '', (obj) => switchMode(chatId, obj, a, b === '1', cq.message?.message_id || null));
+    }
     if (kind !== 's') return true;
 
     return withObject(chatId, users, 'set', '', async (obj) => {

@@ -477,6 +477,7 @@ describe('telegramService: жизненный цикл и форматирова
       { command: 'info', description: 'Состояние объекта' },
       { command: 'set', description: 'Изменить уставку' },
       { command: 'alarm', description: 'Уведомления' },
+      { command: 'mode', description: 'Режимы работы' },
       { command: 'photo', description: 'Кадры камер' },
       { command: 'object', description: 'Выбрать объект' },
       { command: 'help', description: 'Справка' },

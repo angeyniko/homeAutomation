@@ -8,6 +8,8 @@
 //
 // Формат совпадает с сервером (services/scenarioStore.js) и движком Node-RED (functions/_scenario.js).
 
+import { MODE_IDS, modeById } from './modes';
+
 export const ROOM_KEY_RE = /^room\d+$/;
 export const SECTIONS = ['sensors', 'system', 'setpoints'];
 
@@ -103,6 +105,7 @@ export function newSet(p) {
   return { set: refOf(p), value: p.type === 'bool' ? true : (isNum(Number(p.value)) && p.value !== null ? Number(p.value) : 0) };
 }
 export const newNotify = () => ({ notify: '', severity: 'info' });
+export const newMode = (mode = 'guard') => ({ mode });
 
 export function newId() {
   return `sc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -116,7 +119,7 @@ export function emptyScenario() {
 }
 
 // ── Вид узла ─────────────────────────────────────────────────────────────
-const KINDS = ['all', 'any', 'not', 'time', 'days', 'dates', 'point'];
+const KINDS = ['all', 'any', 'not', 'time', 'days', 'dates', 'point', 'mode'];
 export const kindOf = (node) => KINDS.find((k) => has(node, k)) || null;
 export const isGroup = (node) => has(node, 'all') || has(node, 'any');
 
@@ -179,6 +182,7 @@ function checkNode(n, depth, errs) {
     return null;
   }
   if (has(n, 'days')) return n.days.length ? null : errs.push('Дни недели: выберите хотя бы один день');
+  if (has(n, 'mode')) return MODE_IDS.includes(n.mode) ? null : errs.push('Режим: выберите режим работы');
   if (has(n, 'dates')) {
     const { from, to } = n.dates;
     if (!from || !to) return errs.push('Даты: укажите начало и окончание');
@@ -247,6 +251,8 @@ export function describeCondition(n, options) {
     text = `НЕ ${describeCondition(n.not, options)}`;
   } else if (has(n, 'time')) {
     text = `время ${n.time.from}–${n.time.to}`;
+  } else if (has(n, 'mode')) {
+    text = `режим «${modeById(n.mode)?.title || n.mode}»`;
   } else if (has(n, 'days')) {
     text = n.days.length === 7 ? 'каждый день' : n.days.map((d) => WEEK_DAYS[d - 1]).join(', ');
   } else if (has(n, 'dates')) {

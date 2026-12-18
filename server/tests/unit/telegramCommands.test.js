@@ -27,7 +27,20 @@ const STATUS = {
 
 const user = (extra = {}) => ({ username: 'ivan', dID: 'igumen', permissionLevel: 1, disabled: false, ...extra });
 
-function setup({ users = [user()], config = CONFIG, exec = { ok: true, via: 'config' }, cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1 } = {}) {
+function fakeModes() {
+  let active = ['home'];
+  const pairs = { home: 'guard', guard: 'home', eco: 'normal', normal: 'eco' };
+  return {
+    getState: jest.fn(async () => ({ active, changedAt: '2026-12-18T09:00:00.000Z', changedBy: 'olga' })),
+    change: jest.fn(async (dID, { mode, on }) => {
+      const prev = active.join();
+      active = on ? [...active.filter((x) => x !== pairs[mode] && x !== mode), mode] : active.filter((x) => x !== mode);
+      return { changed: prev !== active.join(), state: { active, changedAt: '2026-12-18T10:00:00.000Z', changedBy: 'ivan' } };
+    }),
+  };
+}
+
+function setup({ users = [user()], items = ITEMS, modes = fakeModes(), config = CONFIG, exec = { ok: true, via: 'config' }, cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1 } = {}) {
   let msgId = 0;
   const sent = [];
   const ui = {
@@ -41,17 +54,18 @@ function setup({ users = [user()], config = CONFIG, exec = { ok: true, via: 'con
   const cmds = createTelegramCommands({
     ui,
     readConfig: async () => JSON.parse(JSON.stringify(config)),
-    notificationStore: { list: async () => ITEMS, readStatus: async () => STATUS },
+    notificationStore: { list: async () => items, readStatus: async () => STATUS },
     cameras: { list: jest.fn(() => cams), frame: jest.fn((dID, id) => (id === 'cam01' ? { jpeg: Buffer.from('J'), timestamp: 0, title: 'Ворота' } : null)) },
     executeCommand,
     requiredLevel: () => required,
     contextStore: { load: () => ({}), save: (d) => Object.assign(saved, d) },
+    modes,
   });
   const last = () => sent.at(-1);
   const buttons = (m = last()) => (m.kb?.inline_keyboard || []).flat();
   const press = (data, messageId = msgId) => cmds.callback({ id: 'cb', data, message: { chat: { id: 42, type: 'private' }, message_id: messageId } }, users);
   const cmd = (name, arg = '') => cmds.command(42, name, arg, users);
-  return { cmds, ui, sent, last, buttons, press, cmd, executeCommand, saved };
+  return { cmds, ui, sent, last, buttons, press, cmd, executeCommand, saved, modes };
 }
 
 describe('/object', () => {
@@ -136,6 +150,63 @@ describe('/photo и /alarm', () => {
     expect(last().html).toContain('🚨 <b>Гостиная · Температура</b> &gt; 25 °C');
     expect(last().html).toContain('контроль: 08:00–20:00; сб, вс');
     expect(last().html).toContain('канал: веб + Telegram, камер: 1');
+  });
+
+  test('/alarm все без уведомлений: объект, учётная запись чата и подсказка', async () => {
+    const one = setup({ items: null });
+    await one.cmd('alarm', 'все');
+    expect(one.last().html).toContain('Для объекта <b>igumen</b> уведомлений по условиям нет');
+    expect(one.last().html).toContain('учётной записью <b>ivan</b>');
+    expect(one.last().html).toContain('Профиль → Telegram');
+    const two = setup({ items: {}, users: [user(), user({ username: 'ivan_d', dID: 'dacha' })] });
+    await two.cmd('object', 'igumen');
+    await two.cmd('alarm', 'все');
+    expect(two.last().html).toContain('Чат подключён и к другим объектам: dacha — сменить: /object');
+  });
+});
+
+describe('/mode', () => {
+  const lvl2 = [user({ permissionLevel: 2 })];
+
+  test('без слов — режимы с отметками и кнопки переключения', async () => {
+    const { cmd, last, buttons } = setup({ users: lvl2 });
+    await cmd('mode');
+    expect(last().html).toContain('<b>Режимы работы</b> · igumen');
+    expect(last().html).toContain('✅ 🏠 Все дома');
+    expect(last().html).toContain('▫️ 🛡️ Охрана');
+    expect(last().html).toContain(', olga');
+    expect(buttons().map((b) => b.callback_data)).toEqual(['m:home:0', 'm:guard:1', 'm:eco:1', 'm:normal:1']);
+  });
+
+  test('кнопка включает режим (пара выключается) и правит то же сообщение', async () => {
+    const { cmd, press, modes, ui } = setup({ users: lvl2 });
+    await cmd('mode');
+    await press('m:guard:1');
+    expect(modes.change).toHaveBeenCalledWith('igumen', { mode: 'guard', on: true }, { username: 'ivan', level: 2 }, 'telegram');
+    const edited = ui.edit.mock.calls.at(-1);
+    expect(edited[2]).toContain('🛡️ Охрана — включён');
+    expect(edited[2]).toContain('▫️ 🏠 Все дома');
+  });
+
+  test('текстом: /mode охрана вкл, /mode эко (переключение), неизвестный режим', async () => {
+    const { cmd, last, modes } = setup({ users: lvl2 });
+    await cmd('mode', 'охрана вкл');
+    expect(modes.change).toHaveBeenLastCalledWith('igumen', { mode: 'guard', on: true }, expect.anything(), 'telegram');
+    await cmd('mode', 'эко');
+    expect(modes.change).toHaveBeenLastCalledWith('igumen', { mode: 'eco', on: true }, expect.anything(), 'telegram');
+    await cmd('mode', 'все дома');
+    expect(modes.change).toHaveBeenLastCalledWith('igumen', { mode: 'home', on: true }, expect.anything(), 'telegram');
+    await cmd('mode', 'вечеринка');
+    expect(last().html).toContain('Режим «вечеринка» не найден');
+  });
+
+  test('уровень 1 видит режимы без кнопок, переключить не может', async () => {
+    const { cmd, last, modes } = setup({ required: 2 });
+    await cmd('mode');
+    expect(last().kb).toBeUndefined();
+    await cmd('mode', 'охрана');
+    expect(last().html).toContain('⛔ Недостаточно прав: переключение режимов доступно с уровня 2');
+    expect(modes.change).not.toHaveBeenCalled();
   });
 });
 

@@ -72,8 +72,10 @@ describe('связи вкладки', () => {
   });
 
   test('путь к файлу: NR_SCENARIOS_FILE или рядом с devices.json', () => {
-    expect(runtime({ NR_DEVICES_FILE: '/webApp/nRed/devices.json' }).run('Путь к файлу сценариев', {}).filename).toBe('/webApp/nRed/scenarios.json');
-    expect(runtime({ NR_SCENARIOS_FILE: '/x/s.json' }).run('Путь к файлу сценариев', {}).filename).toBe('/x/s.json');
+    const files = (env) => runtime(env).run('Путь к файлу сценариев', {})[0].map((m) => [m.topic, m.filename]);
+    expect(files({ NR_DEVICES_FILE: '/webApp/nRed/devices.json' })).toEqual([
+      ['scenarios/file', '/webApp/nRed/scenarios.json'], ['modes/file', '/webApp/nRed/modes.json']]);
+    expect(files({ NR_SCENARIOS_FILE: '/x/s.json', NR_MODES_FILE: '/x/m.json' })).toEqual([['scenarios/file', '/x/s.json'], ['modes/file', '/x/m.json']]);
   });
 
   test('нет файла — тихо; другая ошибка — в отладку', () => {
@@ -320,7 +322,7 @@ describe('сценарии с сервера', () => {
     at('19:00');
     const srv = (scenarios) => rt.engine({ topic: 'post/scenarios', payload: { type: 'post', request: 'scenarios', payload: { scenarios } } });
     let r = srv({ evening });
-    expect(r[2]).toEqual({ filename: '/webApp/nRed/scenarios.json', payload: JSON.stringify({ scenarios: { evening } }, null, 2) });
+    expect(r[2]).toEqual([{ filename: '/webApp/nRed/scenarios.json', payload: JSON.stringify({ scenarios: { evening } }, null, 2) }]);
     expect(cmds(r)).toHaveLength(1);
     r = srv({ evening, other: { ...evening, title: 'Другой' } });
     expect(cmds(r).map((c) => c.payload.scenario)).toEqual(['other']); // evening уже применён
@@ -336,12 +338,68 @@ describe('сценарии с сервера', () => {
     const rt = runtime({ NR_DEVICES_FILE: '/webApp/nRed/devices.json' });
     at('19:00');
     const r = rt.engine({ topic: 'post/scenarios', payload: { type: 'post', request: 'scenarios', payload: { scenarios: { evening } } } });
-    expect(r[2]).toEqual({ filename: '/webApp/nRed/scenarios.json', payload: JSON.stringify({ scenarios: { evening } }, null, 2) });
+    expect(r[2]).toEqual([{ filename: '/webApp/nRed/scenarios.json', payload: JSON.stringify({ scenarios: { evening } }, null, 2) }]);
   });
 
   test('NR_SCENARIOS_FILE задаёт путь копии и для движка', () => {
     const rt = runtime({ NR_DEVICES_FILE: '/webApp/nRed/devices.json', NR_SCENARIOS_FILE: '/data/scn.json' });
     const r = rt.engine({ topic: 'post/scenarios', payload: { type: 'post', request: 'scenarios', payload: { scenarios: { evening } } } });
-    expect(r[2].filename).toBe('/data/scn.json');
+    expect(r[2][0].filename).toBe('/data/scn.json');
+  });
+});
+
+describe('режимы работы', () => {
+  const guardLight = {
+    title: 'Охрана: свет',
+    when: { mode: 'guard' },
+    then: [{ set: LAMP, value: true }],
+    else: [{ set: LAMP, value: false }],
+  };
+  const srvModes = (rt, active) => rt.engine({ topic: 'post/modes', payload: { type: 'post', request: 'modes', name: 'igumen', payload: { active, changedBy: 'ivan' } } });
+
+  test('сервер присылает режимы на выход 4 «Сценарии с сервера»', () => {
+    const rt = runtime();
+    const m = { type: 'post', request: 'modes', name: 'igumen', payload: { active: ['home'] } };
+    expect(rt.run('Разбор сообщений сервера', { payload: JSON.stringify(m) })[3]).toMatchObject({ topic: 'post/modes' });
+  });
+
+  test('пока режимы неизвестны — условие «неизвестно»; смена режима — переход then / else', () => {
+    const rt = runtime({ NR_DEVICES_FILE: '/webApp/nRed/devices.json' });
+    load(rt, { guardLight });
+    expect(cmds(tick(rt))).toEqual([]); // режимов ещё нет
+    let r = srvModes(rt, ['home']);
+    expect(r[2]).toEqual([{ filename: '/webApp/nRed/modes.json', payload: JSON.stringify({ active: ['home'], changedAt: null, changedBy: 'ivan' }, null, 2) }]);
+    expect(cmds(r).map((c) => c.payload.value)).toEqual([false]); // старт: применяется текущее состояние
+    r = srvModes(rt, ['guard', 'eco']);
+    expect(cmds(r).map((c) => c.payload.value)).toEqual([true]);
+    r = srvModes(rt, ['guard', 'eco']); // без изменений — без действий
+    expect(cmds(r)).toEqual([]);
+    r = srvModes(rt, []);
+    expect(cmds(r).map((c) => c.payload.value)).toEqual([false]);
+  });
+
+  test('«НЕ режим» и неизвестный режим', () => {
+    const rt = runtime();
+    const r = load(rt, { away: { title: 'Не дома', when: { not: { mode: 'home' } }, then: [{ notify: 'нет' }] }, bad: { title: 'x', when: { mode: 'party' }, then: [{ notify: 'x' }] } });
+    const dump = rt.engine({ topic: 'dump' })[3].payload;
+    expect(dump.invalid.bad.join(' ')).toContain('mode — home, guard, eco, normal');
+    expect(dump.scenarios.map((s) => s.id)).toEqual(['away']);
+    expect(r).toBeDefined();
+  });
+
+  test('файл режимов читается при старте, но копия с сервера важнее', () => {
+    const rt = runtime();
+    load(rt, { guardLight });
+    rt.engine({ topic: 'modes/file', payload: JSON.stringify({ active: ['guard'] }) });
+    expect(rt.engine({ topic: 'dump' })[3].payload).toMatchObject({ modes: ['guard'], modesSource: 'file' });
+    srvModes(rt, ['home']);
+    expect(rt.engine({ topic: 'modes/file', payload: JSON.stringify({ active: ['guard'] }) })).toEqual([null, null, null, null]);
+    expect(rt.engine({ topic: 'dump' })[3].payload).toMatchObject({ modes: ['home'], modesSource: 'server' });
+  });
+
+  test('нет файла режимов — тихо, ошибка чтения — в отладку', () => {
+    const rt = runtime();
+    expect(rt.run('Ошибка файла', { topic: 'modes/file', error: { code: 'ENOENT', message: 'ENOENT' } })).toBeNull();
+    expect(rt.run('Ошибка файла', { topic: 'modes/file', error: { message: 'EACCES' } })).toMatchObject({ topic: 'modes/file' });
   });
 });

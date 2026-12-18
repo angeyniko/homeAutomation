@@ -181,6 +181,17 @@ describe('notificationService: каналы и кадры', () => {
     });
   });
 
+  test('канал both, но никто из объекта не подключил бота — причина в журнале', async () => {
+    const logger = require('../../services/logger.js');
+    const spy = jest.spyOn(logger, 'logInfoMessage');
+    const { svc, tg } = setup({ items: { [ITEM.id]: { ...ITEM, channel: 'both' } }, value: 26, users: [{ username: 'c' }] });
+    await svc.checkDID('igumen');
+    await new Promise((r) => setImmediate(r));
+    expect(tg.sendNotificationEvent).not.toHaveBeenCalled();
+    expect(spy.mock.calls.flat().join('\n')).toContain('в Telegram не отправлено — ни один пользователь объекта igumen не подключил бота');
+    spy.mockRestore();
+  });
+
   test('канал telegram — в веб всё равно приходит статус (обводка плашки)', async () => {
     const { svc, events } = setup({ items: { [ITEM.id]: { ...ITEM, channel: 'telegram' } }, value: 26, users });
     await svc.checkDID('igumen');

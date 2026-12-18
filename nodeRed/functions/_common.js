@@ -33,6 +33,11 @@ function scenariosFilePath() {
   return env.get('NR_SCENARIOS_FILE') || `${devicesFilePath().replace(/[^/]*$/, '')}scenarios.json`;
 }
 
+// Файл режимов работы (копия режимов сервера): env NR_MODES_FILE, иначе modes.json рядом с devices.json
+function modesFilePath() {
+  return env.get('NR_MODES_FILE') || `${devicesFilePath().replace(/[^/]*$/, '')}modes.json`;
+}
+
 // Рабочая копия devices.json — последний удачно разобранный файл (рядом с ним)
 function lastGoodFilePath() {
   return devicesFilePath().replace(/(\.json)?$/, '.last-good.json');

@@ -1305,6 +1305,60 @@ nav a.router-link-exact-active {
 .scenario-badge--protect { background: var(--red); color: #fff; }
 .scenario-footnote { margin-top: 0.5rem; }
 
+/* Режимы работы (ModeList.vue): карточка режима, «где используется», журнал */
+.mode-intro { margin-bottom: 0.8rem; }
+.mode-card { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.8rem; border: 1px solid transparent; }
+.mode-card--on { border-color: var(--green); }
+.mode-card-head { display: flex; align-items: center; gap: 0.5rem; }
+.mode-card-icon { font-size: 1.4rem; line-height: 1; }
+.mode-card-title { font-weight: 700; font-size: 1.1rem; }
+.mode-badge-on { background: var(--green); color: #fff; }
+.mode-usage-toggle {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--orange);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.mode-usage-list, .mode-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.mode-usage-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; }
+.mode-usage-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.mode-history li { display: flex; flex-wrap: wrap; gap: 0.6rem; font-size: 0.9rem; }
+
+/* Строка режимов под шапкой главного экрана (MainView.vue): нажатие — экран «Режимы» */
+.modes-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0.35rem auto 0;
+  padding: 0.2rem 0.8rem;
+  background: var(--glass, rgba(255, 255, 255, 0.6));
+  border: none;
+  border-radius: 1rem;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.modes-strip-label { opacity: calc(0.7 + var(--glass-muted-lift, 0)); }
+.modes-strip-item { font-weight: 600; }
+.modes-strip-item--guard { color: var(--red); }
+.modes-strip-item--none { font-weight: 400; opacity: 0.7; }
+
 /* ===== 7. POPUP И ВЫПАДАЮЩЕЕ МЕНЮ ===== */
 .popup-overlay {
   position: fixed;

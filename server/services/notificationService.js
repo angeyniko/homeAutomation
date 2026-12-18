@@ -65,15 +65,25 @@ function createNotificationService({
   }
 
   // ── Telegram ────────────────────────────────────────────────────────
+  // Без получателей — причина в журнал: «в приложении приходит, в Telegram нет» иначе не разобрать
   async function sendTelegram(dID, item, event, photos) {
     const tg = getTelegram();
-    if (!tg) return 0;
+    if (!tg) return { sent: 0, reason: 'Telegram выключен на сервере (TELEGRAM_ENABLED / TELEGRAM_BOT_TOKEN)' };
     const users = await userStore.findUsersForNotification({ dID, minLevel: 1 });
-    const recipients = users.filter((u) => u.telegram?.chatId && u.notify?.telegram !== false);
-    if (recipients.length === 0) return 0;
+    const linked = users.filter((u) => u.telegram?.chatId);
+    const recipients = linked.filter((u) => u.notify?.telegram !== false);
+    if (recipients.length === 0) {
+      return {
+        sent: 0,
+        reason: linked.length
+          ? `у пользователей объекта с Telegram (${linked.map((u) => u.username).join(', ')}) получение выключено в профиле`
+          : `ни один пользователь объекта ${dID} не подключил бота (Профиль → Telegram)`,
+      };
+    }
     // Формат для Telegram: место, что произошло, время и dID (чат может получать несколько dID)
     const { place, detail } = rules.describeParts(item, { status: event.status, value: event.value, reason: event.reason });
-    return tg.sendNotificationEvent(recipients, { dID, status: event.status, place, detail, time: event.time }, photos);
+    const sent = await tg.sendNotificationEvent(recipients, { dID, status: event.status, place, detail, time: event.time }, photos);
+    return { sent, reason: sent ? null : `не доставлено ни одному из ${recipients.length} (ошибка — строкой выше)` };
   }
 
   function eventPayload(item, entry, extra = {}) {
@@ -147,7 +157,9 @@ function createNotificationService({
     );
     if (withTelegram(item.channel)) {
       sendTelegram(dID, item, { ...payload }, photos)
-        .then((n) => logger.logDevMessage(`[notificationService] - ${dID}/${item.id}: Telegram ${n}`))
+        .then(({ sent, reason }) => (reason
+          ? logger.logInfoMessage(`[notificationService] - ${dID}/${item.id}: в Telegram не отправлено — ${reason}`)
+          : logger.logDevMessage(`[notificationService] - ${dID}/${item.id}: Telegram ${sent}`)))
         .catch((e) => logger.logErrorMessage(`[notificationService] - Telegram ${dID}/${item.id}: ${e.message}`));
     }
   }

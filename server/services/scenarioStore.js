@@ -11,6 +11,7 @@
 
 const Joi = require('joi');
 const { readFileIfExists, writeFileSafely, resolveConfigPath } = require('./configStore');
+const { MODE_IDS } = require('./modeStore');
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const NAME_RE = /^[^\s|]{1,64}$/;                    // room, item — как в devices.json
@@ -18,7 +19,7 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/; // ГГГГ-ММ-ДД или ММ-ДД (каждый год)
 const REQUESTS = ['sensors', 'system', 'setpoints'];
 const OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'ne', 'between', 'outside', 'stale'];
-const KINDS = ['all', 'any', 'not', 'time', 'days', 'dates', 'point'];
+const KINDS = ['all', 'any', 'not', 'time', 'days', 'dates', 'point', 'mode'];
 const SEVERITIES = ['info', 'ok', 'warning', 'alarm'];
 const LIMITS = { scenarios: 100, depth: 6, nodes: 50, actions: 20, items: 20, sec: 7 * 86400 };
 const RESERVED = Object.getOwnPropertyNames(Object.prototype); // id не должен совпадать со свойством объекта
@@ -39,7 +40,8 @@ const refSchema = Joi.object({
 });
 const refOffset = refSchema.keys({ offset: Joi.number() });
 
-// Узел условия — ровно один вид: группа (all, any, not) или лист (time, days, dates, point)
+// Узел условия — ровно один вид: группа (all, any, not) или лист (time, days, dates, point, mode)
+// mode — режим работы объекта включён (modeStore.js); «выключен» — через not
 const condSchema = Joi.object({
   all: Joi.array().items(Joi.link('#cond')).min(1).max(LIMITS.items),
   any: Joi.array().items(Joi.link('#cond')).min(1).max(LIMITS.items),
@@ -48,6 +50,7 @@ const condSchema = Joi.object({
   days: Joi.array().items(Joi.number().integer().min(1).max(7)).min(1).max(7).unique(),
   dates: Joi.object({ from: Joi.string().pattern(DATE_RE).required(), to: Joi.string().pattern(DATE_RE).required() }),
   point: refSchema,
+  mode: Joi.string().valid(...MODE_IDS),
   op: Joi.string().valid(...OPS),
   value: literal,
   valueFrom: refOffset,

@@ -12,6 +12,7 @@ const telegramService = require('./telegramService.js');
 const videoHub = require('./videoHub.js');
 const notificationService = require('./notificationService.js');
 const scenarioService = require('./scenarioService.js');
+const modeService = require('./modeService.js');
 const deviceCatalog = require('./deviceCatalog.js');
 const { createNotificationStore } = require('./notificationStore.js');
 const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
@@ -303,6 +304,11 @@ const handleGet = async (clientId, data) => {
       case 'scenarios': {
         const data = await scenarioStore.read(dID);
         sendResponse('scenarios', data || { settings: validateSettings({}), scenarios: {} });
+        break;
+      }
+      // Режимы работы (docs/modes.md): файла нет — создаётся с «Все дома»
+      case 'modes': {
+        sendResponse('modes', await modeService.get().getState(dID));
         break;
       }
       case 'schedules': {
@@ -666,6 +672,20 @@ const handlePost = async (clientId, data) => {
       } catch (e) {
         logger.logErrorMessage(`[messageHandlers] - scenarios(${pay.action}): ${e.message}`);
         sendError('scenariosError', e.message, { code: e.code || 'SCENARIO_ERROR', action: pay.action });
+      }
+      break;
+    }
+
+    // Режимы: { mode, on } — включить / выключить (пара выключается сама) или { active: [...] }
+    case 'modes': {
+      try {
+        const request = pay.mode !== undefined ? { mode: pay.mode, on: pay.on } : { active: pay.active };
+        const result = await modeService.get().change(dID, request, actor, 'app');
+        // Режимы всем клиентам dID (и автору) уже разослала служба; автору — подтверждение
+        sendResponse('modesSuccess', { changed: result.changed, active: result.state.active, delivered: result.delivered });
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - modes: ${e.message}`);
+        sendError('modesError', e.message, { code: e.code || 'MODE_ERROR' });
       }
       break;
     }

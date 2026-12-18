@@ -110,6 +110,13 @@ export default {
       // Журнал оповещений: последние сообщения с сервера (в фоне, не мешает загрузке конфигурации)
       Promise.resolve(this.$store.dispatch('messages/request'))
         .catch((e) => logger.warn('[App] initSession – оповещения:', e.message));
+      // Список камер — от него зависит вкладка «Видеонаблюдение». При восстановлении сессии его
+      // запрашивает websocket/onConnected, а при входе через форму — только здесь
+      Promise.resolve(this.$store.dispatch('video/requestCameras'))
+        .catch((e) => logger.warn('[App] initSession – камеры:', e.message));
+      // Режимы работы — строка режимов на главном экране
+      Promise.resolve(this.$store.dispatch('modes/request'))
+        .catch((e) => logger.warn('[App] initSession – режимы:', e.message));
       try {
         await this.$store.dispatch('initializeSetpointsManager');
         await this.$store.dispatch('config/initialize');

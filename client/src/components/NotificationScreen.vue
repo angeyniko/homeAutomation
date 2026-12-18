@@ -164,6 +164,7 @@
                 @click="form.channel = c.value"
               >{{ c.label }}</button>
             </div>
+            <p class="notification-hint" data-test="channel-hint">{{ channelHint }}</p>
           </section>
         </template>
 
@@ -203,6 +204,11 @@ export default {
   },
 
   computed: {
+    // Куда уйдёт уведомление: «в приложении есть, в Telegram нет» — чаще всего канал «Веб»
+    channelHint() {
+      if (this.form.channel === 'web') return 'Только в приложении — в Telegram не отправляется.';
+      return 'В Telegram — пользователям этого объекта, подключившим бота (Профиль → Telegram).';
+    },
     ...mapGetters('notifications', ['editor', 'itemOf']),
     ...mapGetters('video', ['cameras', 'camerasLoaded']),
 

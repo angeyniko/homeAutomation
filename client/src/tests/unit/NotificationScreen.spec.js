@@ -60,6 +60,7 @@ describe('NotificationScreen: новое уведомление', () => {
     expect(wrapper.find('[data-test="op-ne"]').classes()).toContain('active');
     expect(wrapper.find('[data-test="value"]').element.value).toBe('22.5');
     expect(wrapper.find('[data-test="channel-web"]').classes()).toContain('active');
+    expect(wrapper.find('[data-test="channel-hint"]').text()).toContain('в Telegram не отправляется');
     expect(wrapper.findAll('.notification-period')).toHaveLength(0);
     expect(wrapper.findAll('.notification-chip.active').map((c) => c.text())).toEqual(['≠', 'Веб']);
     await close();
@@ -93,6 +94,7 @@ describe('NotificationScreen: новое уведомление', () => {
     await wrapper.findAll('.notification-period .notification-chip')[0].trigger('click'); // Пн
     await wrapper.findAll('.notification-chip').find((b) => b.text() === 'Ворота').trigger('click');
     await wrapper.find('[data-test="channel-both"]').trigger('click');
+    expect(wrapper.find('[data-test="channel-hint"]').text()).toContain('подключившим бота');
     await close();
 
     expect(posts()).toEqual([{

@@ -25,6 +25,7 @@ const videoHub = require('./services/videoHub.js');
 const motionClipService = require('./services/motionClipService.js');
 const notificationService = require('./services/notificationService.js');
 const scenarioService = require('./services/scenarioService.js');
+const modeService = require('./services/modeService.js');
 const deviceCatalog = require('./services/deviceCatalog.js');
 const { createCommandGateway } = require('./services/commandGateway.js');
 
@@ -459,6 +460,9 @@ if (NODERED_ENABLED) {
                       // Сценарии сервера — в Node-RED (без файла на сервере он работает по своему)
                       scenarioService.get().sendToNodeRED(dID)
                         .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - сценарии → ${dID}: ${e.message}`));
+                      // Режимы работы — тоже (условия сценариев «режим»); Node-RED хранит копию в modes.json
+                      modeService.get().sendToNodeRED(dID)
+                        .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - режимы → ${dID}: ${e.message}`));
                     } else if (checkInputMessage.data.request === 'devicesEditResult' && dID) {
                       deviceCatalog.get().onEditResult(dID, checkInputMessage.data.payload);
                     } else if (checkInputMessage.data.request === 'devicesScan' && dID) {

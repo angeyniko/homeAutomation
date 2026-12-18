@@ -27,7 +27,7 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names.sort()).toEqual(
-      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'Users'].sort(),
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'Modes', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'Users'].sort(),
     );
   });
 
@@ -63,6 +63,7 @@ describe('Router — конфигурация маршрутов', () => {
     { name: 'DashboardSettings', path: '/settings/schedules',    requiredLevel: 2 },
     { name: 'AppSettings',       path: '/preferences',           requiredLevel: 1 },
     { name: 'Scenarios',         path: '/scenarios',             requiredLevel: 2 },
+    { name: 'Modes',             path: '/modes',                 requiredLevel: 1 },
     { name: 'ScenarioNew',       path: '/scenarios/new',         requiredLevel: 2 },
     { name: 'ScenarioEditor',    path: '/scenarios/sc_1',        requiredLevel: 2 },
     { name: 'Messages',          path: '/messages',              requiredLevel: 1 },
@@ -93,7 +94,7 @@ describe('Главный экран — дочерние маршруты', () =
   const shell = () => routesArray.find(r => r.path === '/');
 
   test('дочерние маршруты: Home, DashboardSettings, сценарии, устройства, сообщения, профиль, AppSettings', () => {
-    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'ScenarioNew', 'ScenarioEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'Users', 'Messages', 'AppProfile', 'AppSettings']);
+    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'Users', 'Messages', 'AppProfile', 'AppSettings']);
   });
 
   test('профиль и настройки — внутри основного каркаса, заголовок шапки из meta.title', () => {
