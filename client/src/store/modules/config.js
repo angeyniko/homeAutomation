@@ -401,6 +401,10 @@ export default {
         await dispatch('modes/handleError', response.payload || {}, { root: true });
         return;
       }
+      if (request === 'cameraAlertsError') {
+        await dispatch('cameraAlerts/handleError', response.payload || {}, { root: true });
+        return;
+      }
 
       // Ошибку правки устройства показывает редактор (ждёт ответа, выводит замечания Node-RED)
       if (request === 'devicesEditError') {

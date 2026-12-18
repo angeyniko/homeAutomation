@@ -102,6 +102,15 @@ describe('notifyService.dispatch', () => {
     expect(tg.sendToUsers).toHaveBeenCalledTimes(1);
   });
 
+  test('telegram: false — только приложение (события камер шлют Telegram сами)', async () => {
+    const users = [{ username: 'x', telegram: { chatId: '1' }, notify: { telegram: true } }];
+    const { service, tg, userStore } = setup({ users });
+    const res = await service.dispatch(msg({ severity: 'alarm' }), { source: 'camera', telegram: false });
+    expect(res.recipients.telegram).toBe(0);
+    expect(tg.sendToUsers).not.toHaveBeenCalled();
+    expect(userStore.findUsersForNotification).not.toHaveBeenCalled();
+  });
+
   test('сбой Telegram не ломает доставку по WS', async () => {
     const a = conn('a');
     const { service, tg } = setup({

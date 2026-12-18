@@ -595,6 +595,10 @@ findmnt /serve                 # ext4 — не overlay
 задать `NR_MODES_FILE` в `settings.js`, как `NR_SCENARIOS_FILE`). Для условий «режим» в сценариях потоки Node-RED
 нужно обновить (импорт `flows.json`, строка выше). Описание — [server/docs/modes.md](server/docs/modes.md).
 
+**Движение в кадре (0.0.3.8).** Настройки камер (иконка 🔔 на карточке камеры) хранятся в
+`.configData/<dID>_camera_alerts.json` — файл создаётся при первой правке; до неё камеры работают как раньше
+(только видео в Telegram). Новых переменных `conf.env` нет. Описание — [server/docs/camera-alerts.md](server/docs/camera-alerts.md).
+
 ---
 
 ## 12. Резервные копии

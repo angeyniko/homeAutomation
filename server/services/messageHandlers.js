@@ -13,6 +13,7 @@ const videoHub = require('./videoHub.js');
 const notificationService = require('./notificationService.js');
 const scenarioService = require('./scenarioService.js');
 const modeService = require('./modeService.js');
+const cameraAlertService = require('./cameraAlertService.js');
 const deviceCatalog = require('./deviceCatalog.js');
 const { createNotificationStore } = require('./notificationStore.js');
 const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
@@ -341,6 +342,11 @@ const handleGet = async (clientId, data) => {
         const snapshot = videoHub.getLastSnapshot(auth.getSession(clientId), data.payload?.cameraId);
         if (!snapshot) return sendError('videoSnapshotError', 'Снимок недоступен', { code: 'NO_SNAPSHOT' });
         sendResponse('videoSnapshot', snapshot);
+        break;
+      }
+      // Что делать при движении в кадре — настройки видимых сессии камер (docs/camera-alerts.md)
+      case 'cameraAlerts': {
+        sendResponse('cameraAlerts', await cameraAlertService.get().getForSession(auth.getSession(clientId)));
         break;
       }
       case 'videoCameras': {
@@ -672,6 +678,18 @@ const handlePost = async (clientId, data) => {
       } catch (e) {
         logger.logErrorMessage(`[messageHandlers] - scenarios(${pay.action}): ${e.message}`);
         sendError('scenariosError', e.message, { code: e.code || 'SCENARIO_ERROR', action: pay.action });
+      }
+      break;
+    }
+
+    // Настройки камеры при движении: { cameraId, settings }; всем клиентам объекта рассылает служба
+    case 'cameraAlerts': {
+      try {
+        const result = await cameraAlertService.get().change(auth.getSession(clientId), pay, actor);
+        sendResponse('cameraAlertsSuccess', result);
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - cameraAlerts: ${e.message}`);
+        sendError('cameraAlertsError', e.message, { code: e.code || 'CAMERA_ALERT_ERROR', cameraId: pay.cameraId });
       }
       break;
     }

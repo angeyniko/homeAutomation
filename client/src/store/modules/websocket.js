@@ -350,11 +350,13 @@ export default {
         if (type === 'response') {
           // videoCameras / videoSnapshot / videoSubscribeSuccess — модуль video,
           // notification / notificationStatus / notificationSnapshot / notificationSuccess — notifications,
-          // scenarios / scenariosSuccess — scenarios, modes / modesSuccess — modes, остальное — config
+          // scenarios / scenariosSuccess — scenarios, modes / modesSuccess — modes,
+          // cameraAlerts / cameraAlertsSuccess — cameraAlerts, остальное — config
           const handled = await dispatch('video/handleResponse', response, { root: true })
             || await dispatch('notifications/handleResponse', response, { root: true })
             || await dispatch('scenarios/handleResponse', response, { root: true })
             || await dispatch('modes/handleResponse', response, { root: true })
+            || await dispatch('cameraAlerts/handleResponse', response, { root: true })
             || await dispatch('messages/handleResponse', response, { root: true })
             || await dispatch('devices/handleResponse', response, { root: true })
             || await dispatch('users/handleResponse', response, { root: true });

@@ -34,8 +34,8 @@ function fakeSpawn({ bytes = 2048, code = 0, delay = 5 } = {}) {
 }
 
 function setup({
-  spawnOpts, users = [{ username: 'anna', telegram: { chatId: 1 } }], telegram, keep = true, cooldownSec = 60,
-  major = 4, frame = null, extra = '',
+  spawnOpts, users = [{ username: 'anna', dID: 'igumen', telegram: { chatId: 1 } }], telegram, keep = true, cooldownSec = 60,
+  major = 4, frame = null, extra = '', alerts = {}, modes = ['home'],
 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-'));
   const { spawn, calls } = fakeSpawn(spawnOpts);
@@ -45,6 +45,7 @@ function setup({
     sendPhotosToUsers: jest.fn(async (u) => u.length),
   } : telegram;
   const opened = [];
+  const notifyWeb = jest.fn(async () => ({ recipients: { ws: 1 } }));
   const service = createMotionClipService({
     spawn,
     loadVideo: () => ({ ffmpegPath: 'ffmpeg', ffmpegExtraArgs: extra }),
@@ -57,6 +58,10 @@ function setup({
     loadCameraList: () => ({ cameras: [CAMERA] }),
     getTelegram: () => tg,
     getUsers: async () => users,
+    getDIDs: async () => ['igumen'],
+    getAlertSettings: async (dID, cameraId) => alerts[cameraId],
+    getModes: async () => modes,
+    notifyWeb,
   });
   service.init({
     token: 'tok', eventTypes: ['vmd'], tamperTypes: ['shelteralarm'], tamperCooldownSec: 300,
@@ -64,7 +69,7 @@ function setup({
     tmpDir: path.join(dir, 'tmp'), keepDir: keep ? path.join(dir, 'keep') : '',
     keepDays: 7, keepMaxMb: 0, keepSweepMin: 60, maxMb: 49, rtspTimeoutSec: 10, uploadMinKbit: 500,
   });
-  return { service, calls, tg, dir, opened };
+  return { service, calls, tg, dir, opened, notifyWeb };
 }
 
 describe('motionClipService', () => {
@@ -112,7 +117,7 @@ describe('motionClipService', () => {
     const text = lines.join('\n');
     expect(lines.every((l) => l.includes('cam01#1'))).toBe(true);
     for (const stage of ['событие VMD / active', 'решение: started', 'запрос видео: ffmpeg', 'ffmpeg запущен, pid 4242',
-      'видео получено: 0.00 МБ', 'сохранено на диск:', 'получатели: anna', 'Telegram: отправка', 'Telegram: доставлено 1 из 1',
+      'видео получено: 0.00 МБ', 'сохранено на диск:', 'получатели Telegram: anna(igumen)', 'Telegram: отправка', 'Telegram: доставлено 1 из 1',
       'итог: чатов 1']) {
       expect(text).toContain(stage);
     }
@@ -292,7 +297,7 @@ describe('motionClipService', () => {
     expect(b.service.getStats().clipsKept).toBe(1);
     const text = videoLines().join('\n');
     expect(text).toContain('бот не запущен');
-    expect(text).toContain('получатели: нет');
+    expect(text).toContain('получатели Telegram: нет');
   });
 
   test('без CLIP_KEEP_DIR клип удаляется после отправки', async () => {
@@ -346,5 +351,147 @@ describe('POST /camera-events', () => {
     expect(service.handleEvent).toHaveBeenCalledWith('cam01', { type: 'VMD', state: 'active' });
     const bad = await fetch(`${base}/wrong/cam01`, { method: 'POST', body: 'x' });
     expect(bad.status).toBe(404);
+  });
+});
+
+describe('motionClipService — настройки камеры (что делать при движении)', () => {
+  beforeEach(() => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const FRAME = () => ({ jpeg: Buffer.from('jpg'), timestamp: Date.now() });
+  const event = { type: 'VMD', state: 'active' };
+
+  test('всё выключено — ffmpeg не запускается, пауза не занимается', async () => {
+    const { service, calls, tg, notifyWeb } = setup({ alerts: { cam01: { notify: false, photo: false, video: false } } });
+    expect(await service.handleEvent('cam01', event)).toBe('off');
+    await service.whenIdle();
+    expect(calls).toHaveLength(0);
+    expect(tg.sendToUsers).not.toHaveBeenCalled();
+    expect(notifyWeb).not.toHaveBeenCalled();
+    expect(service.getStats().switchedOff).toBe(1);
+  });
+
+  test('только текст в приложение и Telegram (both) — без видео и кадра', async () => {
+    const { service, calls, tg, notifyWeb } = setup({
+      frame: FRAME(), alerts: { cam01: { notify: true, photo: false, video: false, channel: 'both' } },
+    });
+    expect(await service.handleEvent('cam01', event)).toBe('started');
+    await service.whenIdle();
+    expect(calls).toHaveLength(0);
+    expect(notifyWeb).toHaveBeenCalledTimes(1);
+    const msg = notifyWeb.mock.calls[0][0];
+    expect(msg).toMatchObject({ type: 'message', request: 'notify', name: 'igumen', payload: { level: 1, severity: 'alarm', title: 'Движение: Двор' } });
+    expect(tg.sendToUsers).toHaveBeenCalledTimes(1);
+    expect(tg.sendToUsers.mock.calls[0][0].map((u) => u.username)).toEqual(['anna']);
+    expect(tg.sendPhotosToUsers).not.toHaveBeenCalled();
+    expect(tg.sendVideoToUsers).not.toHaveBeenCalled();
+  });
+
+  test('канал web — текст только в приложение', async () => {
+    const { service, tg, notifyWeb } = setup({ alerts: { cam01: { notify: true, video: false, channel: 'web' } } });
+    await service.handleEvent('cam01', event);
+    await service.whenIdle();
+    expect(notifyWeb).toHaveBeenCalledTimes(1);
+    expect(tg.sendToUsers).not.toHaveBeenCalled();
+  });
+
+  test('кадр + видео: кадр сразу, видео после записи', async () => {
+    const { service, calls, tg } = setup({ frame: FRAME(), alerts: { cam01: { photo: true, video: true } } });
+    await service.handleEvent('cam01', event);
+    await service.whenIdle();
+    expect(tg.sendPhotosToUsers).toHaveBeenCalledTimes(1);
+    expect(tg.sendPhotosToUsers.mock.calls[0][1][0].caption).toContain('Двор: движение');
+    expect(calls).toHaveLength(1);
+    expect(tg.sendVideoToUsers).toHaveBeenCalledTimes(1);
+    expect(service.getStats()).toMatchObject({ photosSent: 1, clipsSent: 1 });
+  });
+
+  test('видео не записалось, кадр уже отправлен — второй кадр не прикладывается', async () => {
+    const { service, tg } = setup({
+      spawnOpts: { code: 1 }, frame: FRAME(), alerts: { cam01: { photo: true, video: true } },
+    });
+    await service.handleEvent('cam01', event);
+    await service.whenIdle();
+    expect(tg.sendPhotosToUsers).toHaveBeenCalledTimes(1); // только «скриншот»
+    expect(tg.sendToUsers.mock.calls[0][1].payload.message).toContain('Видео получить не удалось');
+  });
+
+  test('режимы: нужна «Охрана», включено «Все дома» — off; включена — started', async () => {
+    const alerts = { cam01: { video: true, modes: ['guard'] } };
+    const a = setup({ alerts, modes: ['home'] });
+    expect(await a.service.handleEvent('cam01', event)).toBe('off');
+    const b = setup({ alerts, modes: ['guard', 'eco'] });
+    expect(await b.service.handleEvent('cam01', event)).toBe('started');
+    await b.service.whenIdle();
+    expect(b.calls).toHaveLength(1);
+  });
+
+  test('время суток: вне интервала — off', async () => {
+    const msk = new Date(Date.now() + 3 * 3600000);
+    const h = msk.getUTCHours();
+    const other = (h + 12) % 24;
+    const pad = (n) => String(n).padStart(2, '0');
+    const { service } = setup({ alerts: { cam01: { video: true, intervals: [{ from: `${pad(other)}:00`, to: `${pad(other)}:30` }] } } });
+    expect(await service.handleEvent('cam01', event)).toBe('off');
+  });
+
+  test('ошибка чтения настроек — поведение по умолчанию (видео)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-'));
+    const { spawn, calls } = fakeSpawn();
+    const service = createMotionClipService({
+      spawn,
+      loadVideo: () => ({ ffmpegPath: 'ffmpeg' }),
+      ffmpegVersion: async () => 6,
+      getFrame: () => null,
+      loadCameraList: () => ({ cameras: [CAMERA] }),
+      getTelegram: () => ({ sendVideoToUsers: jest.fn(async (u) => u.length), sendToUsers: jest.fn(async () => 1) }),
+      getUsers: async () => [{ username: 'anna', dID: 'igumen', telegram: { chatId: 1 } }],
+      getDIDs: async () => ['igumen'],
+      getAlertSettings: async () => { throw new Error('битый JSON'); },
+      notifyWeb: jest.fn(),
+    });
+    service.init({
+      token: 'tok', eventTypes: ['vmd'], tamperTypes: [], tamperCooldownSec: 300, seconds: 3, cooldownSec: 60, maxParallel: 2,
+      transcode: false, tmpDir: path.join(dir, 'tmp'), keepDir: '', keepDays: 7, keepMaxMb: 0, keepSweepMin: 60, maxMb: 49,
+      rtspTimeoutSec: 10, uploadMinKbit: 500,
+    });
+    expect(await service.handleEvent('cam01', event)).toBe('started');
+    await service.whenIdle();
+    expect(calls).toHaveLength(1);
+  });
+
+  test('два объекта камеры: у каждого свои настройки', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-'));
+    const { spawn, calls } = fakeSpawn();
+    const tg = { sendVideoToUsers: jest.fn(async (u) => u.length), sendToUsers: jest.fn(async (u) => u.length), sendPhotosToUsers: jest.fn() };
+    const settings = { igumen: { notify: true, video: false, channel: 'telegram' }, dacha: { video: true } };
+    const service = createMotionClipService({
+      spawn,
+      loadVideo: () => ({ ffmpegPath: 'ffmpeg' }),
+      ffmpegVersion: async () => 6,
+      getFrame: () => null,
+      loadCameraList: () => ({ cameras: [{ ...CAMERA, dIDs: ['igumen', 'dacha'] }] }),
+      getTelegram: () => tg,
+      getUsers: async () => [
+        { username: 'anna', dID: 'igumen', telegram: { chatId: 1 } },
+        { username: 'boris', dID: 'dacha', telegram: { chatId: 2 } },
+      ],
+      getDIDs: async () => ['igumen', 'dacha'],
+      getAlertSettings: async (dID) => settings[dID],
+      notifyWeb: jest.fn(),
+    });
+    service.init({
+      token: 'tok', eventTypes: ['vmd'], tamperTypes: [], tamperCooldownSec: 300, seconds: 3, cooldownSec: 60, maxParallel: 2,
+      transcode: false, tmpDir: path.join(dir, 'tmp'), keepDir: '', keepDays: 7, keepMaxMb: 0, keepSweepMin: 60, maxMb: 49,
+      rtspTimeoutSec: 10, uploadMinKbit: 500,
+    });
+    await service.handleEvent('cam01', event);
+    await service.whenIdle();
+    expect(tg.sendToUsers.mock.calls.map((c) => c[0].map((u) => u.username))).toEqual([['anna']]);
+    expect(calls).toHaveLength(1);
+    expect(tg.sendVideoToUsers.mock.calls[0][0].map((u) => u.username)).toEqual(['boris']);
   });
 });

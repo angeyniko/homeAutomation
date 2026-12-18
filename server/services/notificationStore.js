@@ -221,4 +221,4 @@ function createNotificationStore({ config = nc, now = Date.now } = {}) {
 return { list, save, remove, readStatus, writeStatus, saveMedia, readMedia, removeMedia, purgeOrphanMedia, listDIDs };
 }
 
-module.exports = { createNotificationStore, validateItem, makeId, SECTIONS, CHANNELS };
+module.exports = { createNotificationStore, validateItem, makeId, SECTIONS, CHANNELS, periodSchema, TIME_RE };

@@ -75,6 +75,7 @@ const REQUIRED_LEVEL = {
     videoCameras: 1,
     videoStatus: 3,
     modes: 1,          // режимы работы объекта — видят все
+    cameraAlerts: 1,   // что делать при движении в кадре (видимые пользователю камеры)
   },
   post: {
     _default: 1,
@@ -84,6 +85,7 @@ const REQUIRED_LEVEL = {
     wsConnect: 1,
     videoSubscribe: 1,
     modes: 2,          // переключение режимов (Все дома, Охрана, Эко, Норма)
+    cameraAlerts: 2,   // настройки камеры при движении: уведомление, кадр, видео, условия
     addschedules: 2,
     delschedules: 2,
     updateschedules: 2,
@@ -154,6 +156,8 @@ module.exports = {
     'notification', 'scenarios',
     // Режимы рассылает modeService (всем Vue объекта и Node-RED)
     'modes',
+    // Настройки камер при движении рассылает cameraAlertService (каждой сессии — её камеры)
+    'cameraAlerts',
     // Правку устройств сервер сам передаёт Node-RED и ждёт ответа; описание рассылает deviceCatalog
     'devicesEdit',
     'devicesScan',

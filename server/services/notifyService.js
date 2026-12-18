@@ -87,7 +87,8 @@ function createNotifyService({
     return tg.sendToUsers(recipients, msg);
   }
 
-  async function dispatch(raw, { source = 'unknown' } = {}) {
+  // telegram: false — только приложение (WebSocket): Telegram отправитель шлёт сам (события камер)
+  async function dispatch(raw, { source = 'unknown', telegram = true } = {}) {
     const checked = validMessage(raw);
     if (checked.error) return { ok: false, error: checked.error.message };
 
@@ -110,7 +111,7 @@ function createNotifyService({
       logger.logErrorMessage(`[notifyService] - dispatch/ws: ${e.message}`);
     }
     try {
-      recipients.telegram = await deliverTelegram(msg);
+      if (telegram) recipients.telegram = await deliverTelegram(msg);
     } catch (e) {
       logger.logErrorMessage(`[notifyService] - dispatch/telegram: ${e.message}`);
     }

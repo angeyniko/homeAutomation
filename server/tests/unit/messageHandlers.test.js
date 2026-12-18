@@ -39,6 +39,8 @@ const mockScenarioService = { applyChange: jest.fn() };
 jest.mock('../../services/scenarioService', () => ({ get: () => mockScenarioService }));
 const mockModeService = { getState: jest.fn(), change: jest.fn() };
 jest.mock('../../services/modeService', () => ({ get: () => mockModeService }));
+const mockCameraAlertService = { getForSession: jest.fn(), change: jest.fn() };
+jest.mock('../../services/cameraAlertService', () => ({ get: () => mockCameraAlertService }));
 const mockScenarioStore = { read: jest.fn() };
 jest.mock('../../services/scenarioStore', () => ({
   createScenarioStore: () => mockScenarioStore,
@@ -469,5 +471,29 @@ describe('режимы работы', () => {
     expect(mockModeService.change).toHaveBeenLastCalledWith('d1', { active: ['home', 'guard'] }, expect.anything(), 'app');
     expect(sent('modesError')[5]).toEqual({ message: 'Нельзя', code: 'MODE_CONFLICT' });
     expect(r2).toMatchObject({ ok: false, code: 'MODE_CONFLICT' });
+  });
+});
+
+describe('настройки камер при движении', () => {
+  const get = (request, payload = {}) => handleGet('c1', { type: 'get', request, name: 'd1', payload });
+
+  test('get/cameraAlerts — по сессии', async () => {
+    mockCameraAlertService.getForSession.mockResolvedValueOnce({ items: { cam01: { video: true } } });
+    await get('cameraAlerts');
+    expect(mockCameraAlertService.getForSession).toHaveBeenCalledWith(expect.objectContaining({ dID: 'd1' }));
+    expect(sent('cameraAlerts')[5]).toEqual({ items: { cam01: { video: true } } });
+  });
+
+  test('post/cameraAlerts — службе с сессией и автором; подтверждение или ошибка с кодом и камерой', async () => {
+    mockCameraAlertService.change.mockResolvedValueOnce({ cameraId: 'cam01', delivered: 2 });
+    const r = await post('cameraAlerts', { cameraId: 'cam01', settings: { photo: true } });
+    expect(mockCameraAlertService.change).toHaveBeenCalledWith(
+      expect.objectContaining({ dID: 'd1' }), { cameraId: 'cam01', settings: { photo: true } }, expect.objectContaining({ username: 'boss' }));
+    expect(sent('cameraAlertsSuccess')[5]).toEqual({ cameraId: 'cam01', delivered: 2 });
+    expect(r).toEqual({ ok: true });
+    mockCameraAlertService.change.mockRejectedValueOnce(Object.assign(new Error('Камера не найдена'), { code: 'CAMERA_NOT_FOUND' }));
+    const r2 = await post('cameraAlerts', { cameraId: 'cam09', settings: {} });
+    expect(sent('cameraAlertsError')[5]).toEqual({ message: 'Камера не найдена', code: 'CAMERA_NOT_FOUND', cameraId: 'cam09' });
+    expect(r2).toMatchObject({ ok: false, code: 'CAMERA_NOT_FOUND' });
   });
 });

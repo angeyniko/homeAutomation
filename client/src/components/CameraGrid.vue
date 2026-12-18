@@ -2,7 +2,8 @@
 <!-- Вкладка «Видеонаблюдение»: сетка до 16 камер и полноэкранный просмотр.
      Подписка на кадры (video/subscribe) следует за экраном: миниатюры — только карточки,
      видимые в окне (IntersectionObserver), полный экран — открытая камера. Уход с вкладки —
-     пустая подписка, кадры не идут. -->
+     пустая подписка, кадры не идут.
+     Иконка 🔔 на карточке — настройки «что делать при движении» (CameraAlertScreen, store cameraAlerts). -->
 <template>
   <div class="mainBody camera-grid-page">
     <p v-if="!cameras.length" class="mainBody-empty">{{ camerasLoaded ? emptyText : 'Загрузка…' }}</p>
@@ -20,7 +21,10 @@
           :imageSrc="imageSrc(cam.id)"
           :timeUpdated="frameTime(cam.id)"
           :offline="isStale(cam)"
+          :alerts="alertsText(cam.id)"
+          :alertsOn="alertsOn(cam.id)"
           @click="openFull(cam.id)"
+          @alerts="openAlerts(cam.id)"
         />
       </div>
     </section>
@@ -31,6 +35,7 @@
       :imageSrc="fullId ? imageSrc(fullId) : null"
       @close="closeFull"
     />
+    <CameraAlertScreen />
   </div>
 </template>
 
@@ -38,6 +43,7 @@
 import { mapGetters } from 'vuex';
 import CameraCard from './CameraCard.vue';
 import CameraScreen from './CameraScreen.vue';
+import CameraAlertScreen from './CameraAlertScreen.vue';
 import logger from '../store/modules/logger.js';
 
 const SYNC_DELAY = 250;          // объединяем частые изменения видимости в одну подписку
@@ -46,7 +52,7 @@ const STALE_MIN_MS = 15000;      // кадр старше max(3 интервал
 
 export default {
   name: 'CameraGrid',
-  components: { CameraCard, CameraScreen },
+  components: { CameraCard, CameraScreen, CameraAlertScreen },
 
   props: {
     emptyText: { type: String, default: 'Камеры не настроены' },
@@ -65,6 +71,7 @@ export default {
 
   computed: {
     ...mapGetters('video', ['cameras', 'camerasLoaded', 'snapshotOf']),
+    ...mapGetters('cameraAlerts', { alertsLoaded: 'loaded', settingsOf: 'settingsOf' }),
     ...mapGetters(['dID']),
 
     fullCamera() {
@@ -83,6 +90,9 @@ export default {
     this.clockTimer = setInterval(() => { this.now = Date.now(); }, CLOCK_TICK);
     this.$store.dispatch('video/requestCameras').catch((e) => {
       logger.error('[CameraGrid] - mounted - список камер:', e.message);
+    });
+    this.$store.dispatch('cameraAlerts/request').catch((e) => {
+      logger.error('[CameraGrid] - mounted - настройки движения:', e.message);
     });
     this.observeCards();
   },
@@ -150,6 +160,23 @@ export default {
         cameras: this.visibleIds.filter((id) => known.has(id)),
         full: this.fullId,
       });
+    },
+
+    // Подсказка иконки: что включено при движении ('' — настройки ещё не пришли, иконки нет)
+    alertsText(id) {
+      if (!this.alertsLoaded) return '';
+      const s = this.settingsOf(id);
+      const on = [s.notify && 'уведомление', s.photo && 'скриншот', s.video && 'видео'].filter(Boolean);
+      return on.length ? `${on.join(', ')}${s.modes.length || s.intervals.length || s.periods.length ? ' (с условиями)' : ''}` : 'выключено';
+    },
+
+    alertsOn(id) {
+      const s = this.settingsOf(id);
+      return Boolean(s.notify || s.photo || s.video);
+    },
+
+    openAlerts(id) {
+      this.$store.dispatch('cameraAlerts/openEditor', id);
     },
 
     openFull(id) {

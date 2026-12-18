@@ -323,6 +323,7 @@ sequenceDiagram
 | `components/MainBodyValue.vue` | плашка: `icon-click` (иконка), `content-click` (название/значения), `.has-notification` (обводка), метка настроенного уведомления |
 | `components/MainBody.vue` | `openNotification(item)` (уровень ≥ 2 и есть значение параметра → `notifications/openEditor`), передача статуса в плашку |
 | `components/NotificationScreen.vue` | экран настройки (в `MainView`, рендерится в `<body>`); при закрытии — `notifications/save` |
+| `components/AlertConditions.vue`, `utils/alertConditions.js` | блок «Интервалы / Периоды / Режимы работы» и его проверка — общие с настройками камер при движении ([camera-alerts.md](camera-alerts.md)) |
 | `components/NotificationPopup.vue` | окно уведомлений (в `App.vue`): `unread[0]`, кадры, «Закрыть» → `markRead` |
 | `assets/mainStyle.css` | `.has-notification`, `.sensor-notify-mark`, разделы 6.1 (экран) и 6.2 (окно) |
 

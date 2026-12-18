@@ -79,77 +79,8 @@
             <p class="notification-hint">Сейчас: {{ currentText }}</p>
           </section>
 
-          <!-- Интервалы контроля (время суток) -->
-          <section class="notification-section">
-            <h3>Интервалы контроля</h3>
-            <p v-if="!form.intervals.length" class="notification-hint">Не заданы — круглые сутки.</p>
-            <div v-for="(iv, i) in form.intervals" :key="`iv-${i}`" class="notification-row">
-              <input v-model="iv.from" type="time" aria-label="С" />
-              <span>—</span>
-              <input v-model="iv.to" type="time" aria-label="По" />
-              <button type="button" class="notification-remove" aria-label="Удалить интервал" @click="form.intervals.splice(i, 1)">✕</button>
-            </div>
-            <button type="button" class="notification-add" data-test="add-interval" @click="addInterval">+ Интервал</button>
-          </section>
-
-          <!-- Периоды контроля (календарь) -->
-          <section class="notification-section">
-            <h3>Периоды контроля</h3>
-            <p v-if="!form.periods.length" class="notification-hint">Не заданы — круглый год.</p>
-            <div v-for="(p, i) in form.periods" :key="`p-${i}`" class="notification-period">
-              <div class="notification-row">
-                <span class="notification-period-title">{{ periodTitles[p.type] }}</span>
-                <button type="button" class="notification-remove" aria-label="Удалить период" @click="form.periods.splice(i, 1)">✕</button>
-              </div>
-              <div v-if="p.type === 'dates'" class="notification-row">
-                <input v-model="p.from" type="date" aria-label="С даты" />
-                <span>—</span>
-                <input v-model="p.to" type="date" aria-label="По дату" />
-              </div>
-              <div v-else-if="p.type === 'monthDays'" class="notification-chips notification-chips--grid">
-                <button
-                  v-for="d in 31"
-                  :key="d"
-                  type="button"
-                  class="notification-chip small"
-                  :class="{ active: p.days.includes(d) }"
-                  @click="toggleDay(p, d)"
-                >{{ d }}</button>
-              </div>
-              <div v-else class="notification-chips">
-                <button
-                  v-for="(name, idx) in weekDays"
-                  :key="name"
-                  type="button"
-                  class="notification-chip"
-                  :class="{ active: p.days.includes(idx + 1) }"
-                  @click="toggleDay(p, idx + 1)"
-                >{{ name }}</button>
-              </div>
-            </div>
-            <div class="notification-chips">
-              <button type="button" class="notification-add" data-test="add-dates" @click="addPeriod('dates')">+ Даты</button>
-              <button type="button" class="notification-add" data-test="add-monthDays" @click="addPeriod('monthDays')">+ Числа месяца</button>
-              <button type="button" class="notification-add" data-test="add-weekDays" @click="addPeriod('weekDays')">+ Дни недели</button>
-            </div>
-          </section>
-
-          <!-- Режимы работы (docs/modes.md): уведомление действует, только когда включены все выбранные -->
-          <section class="notification-section">
-            <h3>Режимы работы</h3>
-            <div class="notification-chips">
-              <button
-                v-for="m in modes"
-                :key="m.id"
-                type="button"
-                class="notification-chip"
-                :class="{ active: form.modes.includes(m.id) }"
-                :data-test="`nmode-${m.id}`"
-                @click="toggleMode(m.id)"
-              >{{ m.icon }} {{ m.title }}</button>
-            </div>
-            <p class="notification-hint" data-test="modes-hint">{{ modesHint }}</p>
-          </section>
+          <!-- Интервалы, периоды, режимы работы — общий блок с настройками камер -->
+          <AlertConditions :modelValue="conditions" @update:modelValue="setConditions" />
 
           <!-- Дополнительные данные: кадры камер -->
           <section class="notification-section">
@@ -194,20 +125,16 @@
 <script>
 import { mapGetters } from 'vuex';
 import { OPS, CHANNELS } from '@/store/modules/notifications';
-import { MODES, modeTitle, partnersOf } from '@/utils/modes';
+import { clone, validateConditions } from '@/utils/alertConditions';
+import AlertConditions from './AlertConditions.vue';
 import logger from '@/store/modules/logger.js';
-
-const WEEK_DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const PERIOD_TITLES = { dates: 'Даты', monthDays: 'Числа месяца', weekDays: 'Дни недели' };
 
 // Значение с плашки: число или 'ON'/'OFF'
 const asBool = (v) => (v === true || v === 'ON' ? true : v === false || v === 'OFF' ? false : null);
-const today = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10); // МСК
-
-const clone = (x) => JSON.parse(JSON.stringify(x));
 
 export default {
   name: 'NotificationScreen',
+  components: { AlertConditions },
 
   data() {
     return {
@@ -216,18 +143,13 @@ export default {
       error: '',
       ops: OPS,
       channels: CHANNELS,
-      weekDays: WEEK_DAYS,
-      periodTitles: PERIOD_TITLES,
-      modes: MODES,
     };
   },
 
   computed: {
-    modesHint() {
-      const sel = this.form.modes;
-      if (!sel.length) return 'Не выбраны — в любом режиме.';
-      const names = sel.map((id) => `«${modeTitle(id)}»`).join(' и ');
-      return `Только когда ${sel.length > 1 ? 'включены' : 'включён'} ${names}. «Все дома» и «Охрана», «Эко» и «Норма» вместе не выбираются.`;
+    conditions() {
+      const f = this.form;
+      return { intervals: f.intervals, periods: f.periods, modes: f.modes };
     },
     // Куда уйдёт уведомление: «в приложении есть, в Telegram нет» — чаще всего канал «Веб»
     channelHint() {
@@ -307,31 +229,8 @@ export default {
       this.form.value = Math.round((v + dir * step) * 10) / 10;
     },
 
-    addInterval() {
-      this.form.intervals.push({ from: '08:00', to: '20:00' });
-    },
-
-    addPeriod(type) {
-      if (type === 'dates') this.form.periods.push({ type, from: today(), to: today() });
-      else this.form.periods.push({ type, days: [] });
-    },
-
-    toggleDay(period, day) {
-      const i = period.days.indexOf(day);
-      if (i >= 0) period.days.splice(i, 1);
-      else period.days.push(day);
-      period.days.sort((a, b) => a - b);
-    },
-
-    // Выбор режима снимает его пару: «Охрана» и «Все дома» вместе — уведомление никогда не сработает
-    toggleMode(id) {
-      const f = this.form;
-      if (f.modes.includes(id)) {
-        f.modes = f.modes.filter((x) => x !== id);
-        return;
-      }
-      const off = partnersOf(id);
-      f.modes = MODES.map((m) => m.id).filter((x) => x === id || (f.modes.includes(x) && !off.includes(x)));
+    setConditions({ intervals, periods, modes }) {
+      Object.assign(this.form, { intervals, periods, modes });
     },
 
     toggleCamera(id) {
@@ -347,13 +246,7 @@ export default {
       if (this.isBool ? typeof f.value !== 'boolean' : (f.value === '' || f.value === null || !Number.isFinite(Number(f.value)))) {
         return 'Укажите значение условия';
       }
-      if (f.intervals.some((iv) => !iv.from || !iv.to)) return 'Заполните время начала и окончания интервалов';
-      for (const p of f.periods) {
-        if (p.type === 'dates' && (!p.from || !p.to)) return 'Заполните даты периода';
-        if (p.type === 'dates' && p.from > p.to) return `Период ${p.from} — ${p.to}: дата начала позже окончания`;
-        if (p.type !== 'dates' && p.days.length === 0) return `${PERIOD_TITLES[p.type]}: выберите хотя бы один день`;
-      }
-      return '';
+      return validateConditions(f);
     },
 
     configData() {

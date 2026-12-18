@@ -614,10 +614,19 @@ nav a.router-link-exact-active {
 .camera-content {
   flex: 1 1 auto;
   display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.camera-text {
+  display: flex;
   flex-direction: column;
-  justify-content: center;
   align-items: flex-start;
   gap: 0.4rem;
+  min-width: 0;
+  text-align: left;
 }
 
 .camera-title {
@@ -1052,6 +1061,10 @@ nav a.router-link-exact-active {
   width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
+}
+/* Длинный экран прокручивается: блоки не сжимаются по высоте (иначе подсказка наезжает на следующий блок) */
+.notification-body > * {
+  flex-shrink: 0;
 }
 .notification-section {
   display: flex;
@@ -2443,3 +2456,26 @@ select.device-input option { color: #000; }
 .users-result { margin: 0.7rem 0 0; font-size: 0.9rem; text-align: left; }
 .users-result--ok { color: var(--green); }
 .users-result--error { color: var(--red); }
+
+/* --- Иконка «движение в кадре» на карточке камеры (CameraCard → CameraAlertScreen) --- */
+.camera-alert-btn {
+  flex: 0 0 auto;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.camera-alert-btn--on {
+  border-color: var(--orange);
+  opacity: 1;
+}
+.camera-alert-btn:hover,
+.camera-alert-btn:focus-visible {
+  opacity: 1;
+  border-color: var(--orange);
+}
