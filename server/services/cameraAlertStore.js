@@ -7,6 +7,7 @@
 //   photo:   true|false  — последний кадр камеры в Telegram
 //   video:   true|false  — видеоклип CLIP_SECONDS секунд в Telegram
 //   channel: 'web' | 'telegram' | 'both' — куда идёт текстовое уведомление
+//   message:   своё сообщение вместо «Камера заметила движение» ('' — стандартное)
 //   modes:     [id]          — действует, только когда включены ВСЕ эти режимы ([] — всегда)
 //   intervals: [{from,to}]   — время суток по Москве, как у уведомлений ([] — круглые сутки)
 //   periods:   [...]         — даты / дни месяца / дни недели, как у уведомлений ([] — всегда)
@@ -27,6 +28,7 @@ const DEFAULTS = Object.freeze({
   photo: false,
   video: true,
   channel: 'telegram',
+  message: '',
   modes: [],
   intervals: [],
   periods: [],
@@ -43,6 +45,7 @@ const settingsSchema = Joi.object({
   photo: Joi.boolean().default(DEFAULTS.photo),
   video: Joi.boolean().default(DEFAULTS.video),
   channel: Joi.string().valid(...CHANNELS).default(DEFAULTS.channel),
+  message: Joi.string().trim().max(200).allow('').default(''),
   modes: Joi.array().items(Joi.string().valid(...MODE_IDS)).max(MODE_IDS.length).unique().default([]),
   intervals: Joi.array().items(Joi.object({
     from: Joi.string().pattern(TIME_RE).required(),

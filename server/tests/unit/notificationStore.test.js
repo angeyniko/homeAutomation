@@ -29,8 +29,10 @@ beforeEach(() => {
 describe('validateItem', () => {
   test('значения по умолчанию: без интервалов и периодов, канал web, лишние поля отброшены', () => {
     expect(validateItem({ ...base(), evil: 1 })).toEqual({
-      ...base(), unit: '', intervals: [], periods: [], cameras: [], channel: 'web', modes: [],
+      ...base(), unit: '', intervals: [], periods: [], cameras: [], channel: 'web', modes: [], message: '',
     });
+    expect(validateItem(base({ message: '  Кто-то вошёл  ' })).message).toBe('Кто-то вошёл');
+    expect(() => validateItem(base({ message: 'x'.repeat(201) }))).toThrow(/Неверные данные/);
   });
 
   test('режимы работы: несколько; неизвестный и взаимоисключающие — ошибка', () => {

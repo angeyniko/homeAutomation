@@ -1,4 +1,5 @@
 // store/modules/config.js
+import { overlayTitles } from '@/utils/paramTitles';
 import logger from './logger';
 import { nowMoscow } from '@/utils/timeUtils';
 import { USER_ERRORS } from './users';
@@ -98,7 +99,8 @@ export default {
   namespaced: true,
 
   state: () => ({
-    configs: {},        // конфигурация по dID
+    configs: {},        // конфигурация по dID (со своими названиями параметров — paramTitles)
+    paramTitles: {},    // свои названия параметров по dID: { "<room>|<section>|<item>": title }
     schedules: {},      // расписания по dID
     statistics: {},     // аналитика по dID
     allRooms: [],
@@ -114,7 +116,14 @@ export default {
   }),
 
   mutations: {
-    SET_CONFIG(state, { name, config }) { state.configs[name] = config; },
+    SET_CONFIG(state, { name, config }) {
+      state.configs[name] = overlayTitles(config, state.paramTitles[name]);
+    },
+    // Свои названия параметров пришли или изменились — наложить на конфигурацию (utils/paramTitles.js)
+    SET_PARAM_TITLES(state, { dID, items }) {
+      state.paramTitles[dID] = items || {};
+      if (state.configs[dID]) overlayTitles(state.configs[dID], state.paramTitles[dID]);
+    },
     SET_SCHEDULE(state, { name, config }) { state.schedules[name] = config; },
     SET_STATISTIC(state, { name, config }) { state.statistics[name] = config; },
 
@@ -126,6 +135,7 @@ export default {
     // Сброс при выходе: данные предыдущего пользователя не должны оставаться в памяти
     RESET(state) {
       state.configs = {};
+      state.paramTitles = {};
       state.schedules = {};
       state.statistics = {};
       state.allRooms = [];
@@ -399,6 +409,10 @@ export default {
       }
       if (request === 'modesError') {
         await dispatch('modes/handleError', response.payload || {}, { root: true });
+        return;
+      }
+      if (request === 'paramTitlesError') {
+        await dispatch('paramTitles/handleError', response.payload || {}, { root: true });
         return;
       }
       if (request === 'cameraAlertsError') {

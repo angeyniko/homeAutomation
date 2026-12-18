@@ -355,6 +355,8 @@ describe('telegramService: уведомления по условиям', () => 
     expect(formatNotificationEvent(event)).toBe(
       '🚨 <b>Гостиная · Температура</b>\n26 °C (условие &gt; 25 °C)\n🕒 18.11.2026, 12:12:00 · <i>igumen</i>'
     );
+    expect(formatNotificationEvent({ ...event, message: 'Кто-то <вошёл>' }).split('\n').slice(0, 2))
+      .toEqual(['🚨 <b>Кто-то &lt;вошёл&gt;</b>', event.place]);
     expect(formatNotificationEvent({ ...event, status: 'OFF', detail: 'условие больше не выполняется' }))
       .toContain('✅ <b>Снято: Гостиная · Температура</b>');
   });

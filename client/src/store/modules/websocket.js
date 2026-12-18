@@ -243,6 +243,9 @@ export default {
         // Режимы работы — для строки режимов на главном экране
         Promise.resolve(dispatch('modes/request', null, { root: true }))
           .catch((e) => logger.error('[WebSocket] - onConnected - режимы:', e.message));
+        // Свои названия параметров — накладываются на конфигурацию
+        Promise.resolve(dispatch('paramTitles/request', null, { root: true }))
+          .catch((e) => logger.error('[WebSocket] - onConnected - названия:', e.message));
         // Список камер — сразу: от него зависит, показывать ли вкладку «Видеонаблюдение»
         Promise.resolve(dispatch('video/requestCameras', null, { root: true }))
           .catch((e) => logger.error('[WebSocket] - onConnected - список камер:', e.message));
@@ -357,6 +360,7 @@ export default {
             || await dispatch('scenarios/handleResponse', response, { root: true })
             || await dispatch('modes/handleResponse', response, { root: true })
             || await dispatch('cameraAlerts/handleResponse', response, { root: true })
+            || await dispatch('paramTitles/handleResponse', response, { root: true })
             || await dispatch('messages/handleResponse', response, { root: true })
             || await dispatch('devices/handleResponse', response, { root: true })
             || await dispatch('users/handleResponse', response, { root: true });

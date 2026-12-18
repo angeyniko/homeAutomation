@@ -17,6 +17,7 @@ import notifications from './modules/notifications';
 import scenarios from './modules/scenarios';
 import modes from './modules/modes';
 import cameraAlerts from './modules/cameraAlerts';
+import paramTitles from './modules/paramTitles';
 import messages from './modules/messages';
 import devices from './modules/devices';
 import users from './modules/users';
@@ -57,6 +58,7 @@ const store = createStore({
     scenarios,
     modes,
     cameraAlerts,
+    paramTitles,
     messages,
     devices,
     users,

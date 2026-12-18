@@ -11,7 +11,7 @@
       v-if="editor.open && camera"
       ref="panel"
       tabindex="-1"
-      class="setpoint-screen notification-screen"
+      class="setpoint-screen notification-screen camera-alert-screen"
       role="dialog"
       aria-modal="true"
       :aria-label="`Движение в кадре: ${camera.title}`"
@@ -25,21 +25,32 @@
         <button type="button" class="setpoint-close" :aria-label="readonly ? 'Закрыть' : 'Сохранить и закрыть'" @click="close">✕</button>
       </div>
 
-      <div class="notification-body">
-        <p v-if="readonly" class="notification-hint" data-test="readonly">Менять настройки может пользователь с уровнем доступа 2 и выше.</p>
+      <div class="notification-body camera-alert-body">
+        <p v-if="readonly" class="notification-hint camera-alert-wide" data-test="readonly">Менять настройки может пользователь с уровнем доступа 2 и выше.</p>
 
         <section class="notification-section">
           <h3>При движении отправлять</h3>
-          <label v-for="a in actions" :key="a.key" class="notification-switch">
-            <input v-model="form[a.key]" type="checkbox" :disabled="readonly" :data-test="`alert-${a.key}`" />
-            <span class="notification-switch-track" aria-hidden="true"></span>
-            <span>{{ a.label }}</span>
-          </label>
+          <div class="camera-alert-actions">
+            <label v-for="a in actions" :key="a.key" class="notification-switch">
+              <input v-model="form[a.key]" type="checkbox" :disabled="readonly" :data-test="`alert-${a.key}`" />
+              <span class="notification-switch-track" aria-hidden="true"></span>
+              <span>{{ a.label }}</span>
+            </label>
+          </div>
           <p class="notification-hint" data-test="actions-hint">{{ actionsHint }}</p>
         </section>
 
         <section v-if="form.notify" class="notification-section">
-          <h3>Канал уведомления</h3>
+          <h3>Уведомление</h3>
+          <input
+            v-model="form.message"
+            type="text"
+            class="notification-message-input"
+            maxlength="200"
+            :disabled="readonly"
+            placeholder="Своё сообщение, например: Кто-то у входа"
+            data-test="alert-message"
+          />
           <div class="notification-chips">
             <button
               v-for="c in channels"
@@ -55,12 +66,12 @@
         </section>
 
         <template v-if="anyAction">
-          <p class="notification-hint">Когда действует — вне этих условий камера ничего не отправляет:</p>
+          <p class="notification-hint camera-alert-wide">Когда действует — вне этих условий камера ничего не отправляет:</p>
           <AlertConditions :modelValue="conditions" :disabled="readonly" @update:modelValue="setConditions" />
         </template>
 
-        <p v-if="updatedText" class="notification-hint" data-test="updated">{{ updatedText }}</p>
-        <p v-if="error" class="notification-error" role="alert">{{ error }}</p>
+        <p v-if="updatedText" class="notification-hint camera-alert-wide" data-test="updated">{{ updatedText }}</p>
+        <p v-if="error" class="notification-error camera-alert-wide" role="alert">{{ error }}</p>
       </div>
     </div>
   </Teleport>
@@ -79,7 +90,7 @@ const ACTIONS = [
   { key: 'photo', label: 'Скриншот' },
   { key: 'video', label: 'Видео' },
 ];
-const FIELDS = ['notify', 'photo', 'video', 'channel', 'modes', 'intervals', 'periods'];
+const FIELDS = ['notify', 'photo', 'video', 'channel', 'message', 'modes', 'intervals', 'periods'];
 
 export default {
   name: 'CameraAlertScreen',

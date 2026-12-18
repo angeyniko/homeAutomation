@@ -14,6 +14,7 @@ const notificationService = require('./notificationService.js');
 const scenarioService = require('./scenarioService.js');
 const modeService = require('./modeService.js');
 const cameraAlertService = require('./cameraAlertService.js');
+const paramTitleService = require('./paramTitleService.js');
 const deviceCatalog = require('./deviceCatalog.js');
 const { createNotificationStore } = require('./notificationStore.js');
 const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
@@ -347,6 +348,11 @@ const handleGet = async (clientId, data) => {
       // Что делать при движении в кадре — настройки видимых сессии камер (docs/camera-alerts.md)
       case 'cameraAlerts': {
         sendResponse('cameraAlerts', await cameraAlertService.get().getForSession(auth.getSession(clientId)));
+        break;
+      }
+      // Свои названия параметров (docs/param-titles.md)
+      case 'paramTitles': {
+        sendResponse('paramTitles', { items: await paramTitleService.get().list(dID) });
         break;
       }
       case 'videoCameras': {
@@ -690,6 +696,17 @@ const handlePost = async (clientId, data) => {
       } catch (e) {
         logger.logErrorMessage(`[messageHandlers] - cameraAlerts: ${e.message}`);
         sendError('cameraAlertsError', e.message, { code: e.code || 'CAMERA_ALERT_ERROR', cameraId: pay.cameraId });
+      }
+      break;
+    }
+
+    // Своё название параметра: { room, section, item, title } ('' — стандартное)
+    case 'paramTitles': {
+      try {
+        sendResponse('paramTitlesSuccess', await paramTitleService.get().change(dID, pay, actor));
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - paramTitles: ${e.message}`);
+        sendError('paramTitlesError', e.message, { code: e.code || 'TITLE_ERROR' });
       }
       break;
     }

@@ -390,6 +390,14 @@ describe('motionClipService — настройки камеры (что дела
     expect(tg.sendVideoToUsers).not.toHaveBeenCalled();
   });
 
+  test('своё сообщение — в приложении и в Telegram вместо стандартного', async () => {
+    const { service, tg, notifyWeb } = setup({ alerts: { cam01: { notify: true, video: false, channel: 'both', message: 'Кто-то у ворот' } } });
+    await service.handleEvent('cam01', event);
+    await service.whenIdle();
+    expect(notifyWeb.mock.calls[0][0].payload.message).toMatch(/^Кто-то у ворот \d/);
+    expect(tg.sendToUsers.mock.calls[0][1].payload.message).toMatch(/^Кто-то у ворот\n/);
+  });
+
   test('канал web — текст только в приложение', async () => {
     const { service, tg, notifyWeb } = setup({ alerts: { cam01: { notify: true, video: false, channel: 'web' } } });
     await service.handleEvent('cam01', event);

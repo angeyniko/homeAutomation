@@ -303,6 +303,7 @@ export default {
       commit('scenarios/RESET', null, { root: true });
       commit('modes/RESET', null, { root: true });
       commit('cameraAlerts/RESET', null, { root: true });
+      commit('paramTitles/RESET', null, { root: true });
       commit('messages/RESET', null, { root: true });
       commit('devices/RESET', null, { root: true });
       commit('users/RESET', null, { root: true });

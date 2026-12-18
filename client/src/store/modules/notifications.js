@@ -2,7 +2,7 @@
 // Уведомления по условиям (docs/notifications.md):
 //   items    — конфигурация уведомлений dID: { "<room>:<section>:<item>": item } (response 'notification')
 //   statuses — статусы: { id: { status: 'ON'|'OFF', read: 'ON'|'OFF', eventId, since, value, text,
-//              channel, attachments } } (response 'notificationStatus', post 'notificationEvent')
+//              message (своё сообщение пользователя), channel, attachments } } (response 'notificationStatus', post 'notificationEvent')
 //   editor   — экран настройки уведомления (NotificationScreen.vue)
 //
 // Флаг «прочитано» живёт только на клиенте: сервер всегда хранит read: 'OFF'. Прочитанные события
@@ -116,6 +116,7 @@ export default {
         since: payload.time,
         value: payload.value ?? null,
         text: payload.text || '',
+        message: payload.message || '',
         channel: payload.channel,
         attachments: payload.attachments || [],
       };

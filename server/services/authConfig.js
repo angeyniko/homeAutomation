@@ -76,6 +76,7 @@ const REQUIRED_LEVEL = {
     videoStatus: 3,
     modes: 1,          // режимы работы объекта — видят все
     cameraAlerts: 1,   // что делать при движении в кадре (видимые пользователю камеры)
+    paramTitles: 1,    // свои названия параметров — нужны всем для плашек
   },
   post: {
     _default: 1,
@@ -86,6 +87,7 @@ const REQUIRED_LEVEL = {
     videoSubscribe: 1,
     modes: 2,          // переключение режимов (Все дома, Охрана, Эко, Норма)
     cameraAlerts: 2,   // настройки камеры при движении: уведомление, кадр, видео, условия
+    paramTitles: 3,    // переименование параметра — для всех пользователей объекта, как правка устройств
     addschedules: 2,
     delschedules: 2,
     updateschedules: 2,
@@ -158,6 +160,8 @@ module.exports = {
     'modes',
     // Настройки камер при движении рассылает cameraAlertService (каждой сессии — её камеры)
     'cameraAlerts',
+    // Свои названия параметров рассылает paramTitleService
+    'paramTitles',
     // Правку устройств сервер сам передаёт Node-RED и ждёт ответа; описание рассылает deviceCatalog
     'devicesEdit',
     'devicesScan',

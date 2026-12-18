@@ -82,6 +82,8 @@ const itemSchema = Joi.object({
   // Режимы работы (docs/modes.md): уведомление действует, только когда включены ВСЕ выбранные; [] — всегда
   modes: Joi.array().items(Joi.string().valid(...MODE_IDS)).max(MODE_IDS.length).unique().default([]),
   channel: Joi.string().valid(...CHANNELS).default('web'),
+  // Своё сообщение: при срабатывании показывается первой строкой (в приложении и Telegram); '' — без него
+  message: Joi.string().trim().max(200).allow('').default(''),
 }).prefs({ stripUnknown: true });
 
 function validateItem(raw) {

@@ -12,6 +12,7 @@
         <button class="popup-close" aria-label="Закрыть" @click="close">×</button>
       </div>
       <div class="popup-message">
+        <p v-if="current.message" class="notification-popup-message" data-test="popup-message">{{ current.message }}</p>
         <p class="notification-popup-text">{{ current.text || place }}</p>
         <p class="notification-popup-time">{{ time }}</p>
         <div v-if="current.attachments && current.attachments.length" class="notification-popup-shots">

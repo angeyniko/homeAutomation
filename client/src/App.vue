@@ -117,6 +117,9 @@ export default {
       // Режимы работы — строка режимов на главном экране
       Promise.resolve(this.$store.dispatch('modes/request'))
         .catch((e) => logger.warn('[App] initSession – режимы:', e.message));
+      // Свои названия параметров (накладываются на конфигурацию, когда она придёт)
+      Promise.resolve(this.$store.dispatch('paramTitles/request'))
+        .catch((e) => logger.warn('[App] initSession – названия:', e.message));
       try {
         await this.$store.dispatch('initializeSetpointsManager');
         await this.$store.dispatch('config/initialize');

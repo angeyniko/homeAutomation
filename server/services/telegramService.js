@@ -91,11 +91,12 @@ function formatNotification(msg) {
 //   🚨 Гостиная · Температура            ✅ Снято: Гостиная · Температура
 //   26.4 °C (условие > 25 °C)             условие больше не выполняется, сейчас 24 °C
 //   🕒 18.11.2026, 12:12:00 · igumen      🕒 18.11.2026, 12:40:05 · igumen
-function formatNotificationEvent({ dID, status, place, detail, time }) {
+// message — своё сообщение пользователя (только при срабатывании): первой строкой, место — под ним
+function formatNotificationEvent({ dID, status, place, detail, time, message }) {
   const on = status === 'ON';
   const when = time ? new Date(time).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '';
   return [
-    `${on ? '🚨' : '✅'} <b>${on ? '' : 'Снято: '}${escapeHtml(place)}</b>`,
+    ...(on && message ? [`🚨 <b>${escapeHtml(message)}</b>`, escapeHtml(place)] : [`${on ? '🚨' : '✅'} <b>${on ? '' : 'Снято: '}${escapeHtml(place)}</b>`]),
     escapeHtml(detail),
     `🕒 ${escapeHtml(when)} · <i>${escapeHtml(dID)}</i>`,
   ].join('\n');
@@ -748,7 +749,12 @@ function init({ forward, executeCommand } = {}) {
   const bot = new TelegramBot({ token: nc.TELEGRAM_BOT_TOKEN, apiBase: nc.TELEGRAM_API_BASE });
   const commands = createTelegramCommands({
     ui: botUi(bot),
-    readConfig: async (dID) => (await readFileIfExists(dID, 'config'))?.data || {},
+    // Конфигурация со своими названиями параметров (docs/param-titles.md)
+    readConfig: async (dID) => {
+      const pts = require('./paramTitleService.js');
+      const config = (await readFileIfExists(dID, 'config'))?.data || {};
+      return pts.applyTitles(config, await pts.get().list(dID).catch(() => ({})));
+    },
     notificationStore: require('./notificationStore.js').createNotificationStore(),
     cameras: {
       list: (dID, level) => videoHub.listCameras({ dID, level }),

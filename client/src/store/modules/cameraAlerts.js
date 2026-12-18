@@ -14,7 +14,7 @@ let chain = Promise.resolve();
 
 // Камера без записи на сервере ведёт себя так (как раньше — только видео в Telegram)
 export const DEFAULT_SETTINGS = Object.freeze({
-  notify: false, photo: false, video: true, channel: 'telegram', modes: [], intervals: [], periods: [],
+  notify: false, photo: false, video: true, channel: 'telegram', message: '', modes: [], intervals: [], periods: [],
 });
 
 function settle(fn, arg) {

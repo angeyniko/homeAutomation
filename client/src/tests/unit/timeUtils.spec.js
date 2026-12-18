@@ -10,6 +10,8 @@ import {
 } from '@/utils/timeUtils';
 
 describe('timeUtils', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   describe('nowMoscow', () => {
     test('возвращает строку в формате "DD.MM.YYYY, HH:MM:SS"', () => {
       const result = nowMoscow();
@@ -81,6 +83,8 @@ describe('timeUtils', () => {
 
   describe('createTimePoint', () => {
     test('возвращает startTime и endTime с заданным смещением и длительностью', () => {
+      // Полдень по Москве: у конца дня endTime упирается в 23:59 (так задумано) и разница меньше
+      jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 5, 15, 9, 0, 0));
       const result = createTimePoint({ offset: 5, duration: 15 });
       expect(result).toHaveProperty('startTime');
       expect(result).toHaveProperty('endTime');
@@ -96,6 +100,8 @@ describe('timeUtils', () => {
     });
 
     test('использует значения по умолчанию', () => {
+      // Полдень по Москве: у конца дня endTime упирается в 23:59 (так задумано) и разница меньше
+      jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 5, 15, 9, 0, 0));
       const result = createTimePoint();
       expect(result).toHaveProperty('startTime');
       expect(result).toHaveProperty('endTime');

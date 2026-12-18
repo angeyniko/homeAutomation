@@ -83,7 +83,7 @@ function createNotificationService({
     }
     // Формат для Telegram: место, что произошло, время и dID (чат может получать несколько dID)
     const { place, detail } = rules.describeParts(item, { status: event.status, value: event.value, reason: event.reason });
-    const sent = await tg.sendNotificationEvent(recipients, { dID, status: event.status, place, detail, time: event.time }, photos);
+    const sent = await tg.sendNotificationEvent(recipients, { dID, status: event.status, place, detail, time: event.time, message: event.message }, photos);
     return { sent, reason: sent ? null : `не доставлено ни одному из ${recipients.length} (ошибка — строкой выше)` };
   }
 
@@ -103,6 +103,7 @@ function createNotificationService({
       unit: item.unit,
       condition: item.condition,
       value: entry.value ?? null,
+      message: entry.message || '',
       attachments: entry.attachments || [],
       ...extra,
     };
@@ -130,7 +131,8 @@ function createNotificationService({
     }
     const text = rules.describe(item, { status: 'ON', value });
     // text и channel — чтобы клиент, открытый позже, показал непрочитанное без конфигурации
-    const entry = { status: 'ON', read: 'OFF', eventId, since, value, text, channel: item.channel, attachments };
+    // message — своё сообщение пользователя: окно уведомления показывает его первой строкой
+    const entry = { status: 'ON', read: 'OFF', eventId, since, value, text, message: item.message || '', channel: item.channel, attachments };
     outbox.push(() => deliver(dID, item, entry, text, photos));
     return entry;
   }

@@ -643,7 +643,7 @@ function createMotionClipService({
         try {
           const r = await notifyWeb({
             type: 'message', request: 'notify', name: dID,
-            payload: { level: camera.minLevel || 1, severity: 'alarm', title, message: `Камера заметила движение. ${when}` },
+            payload: { level: camera.minLevel || 1, severity: 'alarm', title, message: `${s.message || 'Камера заметила движение.'} ${when}` },
           });
           stats.webSent += r?.recipients?.ws || 0;
           vlog(id, `${dID}: приложение — сессий ${r?.recipients?.ws ?? 0}`);
@@ -654,7 +654,7 @@ function createMotionClipService({
       const tgUsers = withTelegram(s.channel) ? users.filter((u) => u.dID === dID) : [];
       if (tgUsers.length) {
         try {
-          const sent = await telegram.sendToUsers(tgUsers, { name: dID, payload: { title, message: when, severity: 'alarm' } });
+          const sent = await telegram.sendToUsers(tgUsers, { name: dID, payload: { title, message: s.message ? `${s.message}\n${when}` : when, severity: 'alarm' } });
           stats.textSent += sent;
           vlog(id, `${dID}: Telegram текст — доставлено ${sent} из ${tgUsers.length}`);
         } catch (e) {

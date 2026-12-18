@@ -41,6 +41,8 @@ const mockModeService = { getState: jest.fn(), change: jest.fn() };
 jest.mock('../../services/modeService', () => ({ get: () => mockModeService }));
 const mockCameraAlertService = { getForSession: jest.fn(), change: jest.fn() };
 jest.mock('../../services/cameraAlertService', () => ({ get: () => mockCameraAlertService }));
+const mockParamTitleService = { list: jest.fn(), change: jest.fn() };
+jest.mock('../../services/paramTitleService', () => ({ get: () => mockParamTitleService }));
 const mockScenarioStore = { read: jest.fn() };
 jest.mock('../../services/scenarioStore', () => ({
   createScenarioStore: () => mockScenarioStore,
@@ -497,3 +499,20 @@ describe('настройки камер при движении', () => {
     expect(r2).toMatchObject({ ok: false, code: 'CAMERA_NOT_FOUND' });
   });
 });
+
+describe('свои названия параметров', () => {
+  test('get/paramTitles — список объекта; post — службе с автором, ошибка с кодом', async () => {
+    mockParamTitleService.list.mockResolvedValueOnce({ 'room01|sensors|dTemp02': 'На улице' });
+    await handleGet('c1', { type: 'get', request: 'paramTitles', name: 'd1', payload: {} });
+    expect(sent('paramTitles')[5]).toEqual({ items: { 'room01|sensors|dTemp02': 'На улице' } });
+    mockParamTitleService.change.mockResolvedValueOnce({ key: 'room01|sensors|dTemp02', title: 'На улице', delivered: 1 });
+    const pay = { room: 'room01', section: 'sensors', item: 'dTemp02', title: 'На улице' };
+    expect(await post('paramTitles', pay)).toEqual({ ok: true });
+    expect(mockParamTitleService.change).toHaveBeenCalledWith('d1', pay, expect.objectContaining({ username: 'boss' }));
+    expect(sent('paramTitlesSuccess')[5]).toEqual({ key: 'room01|sensors|dTemp02', title: 'На улице', delivered: 1 });
+    mockParamTitleService.change.mockRejectedValueOnce(Object.assign(new Error('Неверное название'), { code: 'BAD_TITLE' }));
+    expect(await post('paramTitles', {})).toMatchObject({ ok: false, code: 'BAD_TITLE' });
+    expect(sent('paramTitlesError')[5]).toEqual({ message: 'Неверное название', code: 'BAD_TITLE' });
+  });
+});
+

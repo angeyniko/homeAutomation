@@ -118,7 +118,7 @@ describe('CameraGrid — движение в кадре (иконка 🔔 и э
     const post = sent(send, 'cameraAlerts').find((m) => m.type === 'post');
     expect(post.payload).toEqual({
       cameraId: 'cam02',
-      settings: { notify: false, photo: true, video: false, channel: 'telegram', modes: ['guard'], intervals: [], periods: [] },
+      settings: { notify: false, photo: true, video: false, channel: 'telegram', message: '', modes: ['guard'], intervals: [], periods: [] },
     });
     await reply(store, { cameraId: 'cam02', delivered: 1 }, 'cameraAlertsSuccess');
     expect(store.getters['cameraAlerts/editor'].open).toBe(false);

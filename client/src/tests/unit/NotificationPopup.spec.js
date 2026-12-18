@@ -37,6 +37,18 @@ describe('NotificationPopup', () => {
     expect(wrapper.text()).not.toContain('Загрузка кадра');
   });
 
+  test('своё сообщение — первой строкой, стандартный текст под ним; без него строки нет', async () => {
+    const { wrapper, fire } = setup();
+    await fire('a', '2026-06-15T07:00:00.000Z', { message: 'Кто-то вошёл в дом' });
+    await flushPromises();
+    expect(wrapper.find('[data-test="popup-message"]').text()).toBe('Кто-то вошёл в дом');
+    expect(wrapper.find('.notification-popup-text').text()).toBe('Событие a');
+    await wrapper.find('[data-test="close"]').trigger('click');
+    await fire('b', '2026-06-15T08:00:00.000Z');
+    await flushPromises();
+    expect(wrapper.find('[data-test="popup-message"]').exists()).toBe(false);
+  });
+
   test('нет непрочитанных — окна нет', () => {
     expect(setup().wrapper.find('.notification-popup').exists()).toBe(false);
   });

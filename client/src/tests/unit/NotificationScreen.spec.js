@@ -10,6 +10,7 @@ jest.mock('@/store/modules/logger', () => ({
 import { mount, flushPromises } from '@vue/test-utils';
 import { createStore } from 'vuex';
 import notifications from '@/store/modules/notifications';
+import paramTitles from '@/store/modules/paramTitles';
 import NotificationScreen from '@/components/NotificationScreen.vue';
 
 const ID = 'room01:sensors:dTemp01';
@@ -22,7 +23,7 @@ const EXISTING = {
   intervals: [{ from: '22:00', to: '06:00' }], periods: [{ type: 'weekDays', days: [6, 7] }], cameras: ['cam01'], channel: 'both',
 };
 
-async function setup({ target = TARGET, existing = null, cameras = [{ id: 'cam01', title: 'Ворота' }] } = {}) {
+async function setup({ target = TARGET, existing = null, cameras = [{ id: 'cam01', title: 'Ворота' }], level = 2, titles = {} } = {}) {
   const send = jest.fn().mockResolvedValue(null);
   const store = createStore({
     modules: {
@@ -30,9 +31,13 @@ async function setup({ target = TARGET, existing = null, cameras = [{ id: 'cam01
       websocket: { namespaced: true, actions: { send: (_, m) => send(m) } },
       video: { namespaced: true, getters: { cameras: () => cameras, camerasLoaded: () => true }, actions: { requestCameras: jest.fn() } },
       popup: { namespaced: true, actions: { show: jest.fn() } },
+      paramTitles,
+      config: { namespaced: true, mutations: { SET_PARAM_TITLES: jest.fn() } },
+      sortParams: { namespaced: true, getters: { getSensorTitle: () => (k) => (k.startsWith('dTemp') ? 'Температура' : k) } },
     },
-    getters: { dID: () => 'igumen' },
+    getters: { dID: () => 'igumen', level: () => level },
   });
+  store.commit('paramTitles/SET', titles);
   if (existing) store.commit('notifications/SET_ITEMS', { [ID]: existing });
   const wrapper = mount(NotificationScreen, {
     global: { plugins: [store], mocks: { $store: store }, stubs: { teleport: true } },
@@ -101,6 +106,7 @@ describe('NotificationScreen: новое уведомление', () => {
     await wrapper.find('[data-test="nmode-guard"]').trigger('click'); // «Охрана» снимает «Все дома»
     expect(wrapper.find('[data-test="nmode-home"]').classes()).not.toContain('active');
     expect(wrapper.find('[data-test="modes-hint"]').text()).toContain('Только когда включены «Охрана» и «Эко»');
+    await wrapper.find('[data-test="message"]').setValue('  Жарко в гостиной  ');
     await close();
 
     expect(posts()).toEqual([{
@@ -114,6 +120,7 @@ describe('NotificationScreen: новое уведомление', () => {
         cameras: ['cam01'],
         modes: ['guard', 'eco'],
         channel: 'both',
+        message: 'Жарко в гостиной',
       },
     }]);
   });
@@ -165,3 +172,51 @@ describe('NotificationScreen: существующее уведомление', 
     expect(posts()).toEqual([{ action: 'delete', configData: { room: 'room01', section: 'sensors', item: 'dTemp01' } }]);
   });
 });
+
+describe('NotificationScreen: название параметра', () => {
+
+  test('уровень 2 — поля нет', async () => {
+    const { wrapper } = await setup();
+    expect(wrapper.find('[data-test="param-title"]').exists()).toBe(false);
+  });
+
+  test('уровень 3: своё название сохраняется при закрытии, стандартное — подсказкой', async () => {
+    const { wrapper, close, store } = await setup({ level: 3 });
+    const input = wrapper.find('[data-test="param-title"]');
+    expect(input.attributes('placeholder')).toBe('Температура');
+    await input.setValue('  Температура на улице ');
+    const sendSpy = jest.spyOn(store, 'dispatch');
+    const done = close();
+    await flushPromises();
+    expect(sendSpy).toHaveBeenCalledWith('paramTitles/save', { room: 'room01', section: 'sensors', item: 'dTemp01', title: 'Температура на улице' });
+    await store.dispatch('paramTitles/handleResponse', { request: 'paramTitlesSuccess', payload: {} });
+    await done;
+  });
+
+  test('уровень 3: своё название уже есть — в поле; очистка возвращает стандартное; без изменений — ничего не шлётся', async () => {
+    const key = 'room01|sensors|dTemp01';
+    const a = await setup({ level: 3, titles: { [key]: 'На улице' } });
+    expect(a.wrapper.find('[data-test="param-title"]').element.value).toBe('На улице');
+    await a.close();
+    expect(a.posts()).toEqual([]);
+
+    const b = await setup({ level: 3, titles: { [key]: 'На улице' } });
+    await b.wrapper.find('[data-test="param-title"]').setValue('');
+    const spy = jest.spyOn(b.store, 'dispatch');
+    b.close();
+    await flushPromises();
+    expect(spy).toHaveBeenCalledWith('paramTitles/save', expect.objectContaining({ title: '' }));
+  });
+
+  test('новое уведомление вместе с переименованием — уведомление уже с новым названием', async () => {
+    const { wrapper, posts, close, store } = await setup({ level: 3 });
+    await wrapper.find('[data-test="param-title"]').setValue('На улице');
+    await wrapper.find('[data-test="enabled"]').setValue(true);
+    const p = close();
+    await flushPromises();
+    expect(posts()[0].configData.title).toBe('На улице');
+    await store.dispatch('notifications/handleResponse', { request: 'notificationSuccess', payload: {} }).catch(() => {});
+    void p;
+  });
+});
+

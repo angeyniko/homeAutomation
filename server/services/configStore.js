@@ -108,7 +108,8 @@ async function writeFileSafely(filePath, content) {
 // notification        — <dID>_notification.json: условия уведомлений (services/notificationStore.js)
 // notification_status — <dID>_notification_status.json: статусы уведомлений (ON/OFF, флаг прочтения)
 // camera_alerts       — <dID>_camera_alerts.json: что делать при движении в кадре (services/cameraAlertStore.js)
-const CONFIG_TYPES = ['config', 'schedules', 'statistics', 'notification', 'notification_status', 'scenarios', 'devices', 'modes', 'camera_alerts'];
+// titles              — <dID>_titles.json: свои названия параметров (services/paramTitleService.js)
+const CONFIG_TYPES = ['config', 'schedules', 'statistics', 'notification', 'notification_status', 'scenarios', 'devices', 'modes', 'camera_alerts', 'titles'];
 
 async function readFileSafely(dID, typeConfig = 'config') {
     if (!CONFIG_TYPES.includes(typeConfig)) {
