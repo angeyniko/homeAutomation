@@ -87,16 +87,18 @@ describe('modeService', () => {
         { username: 'a', telegram: { chatId: '1' } }, { username: 'b' }, { username: 'c', telegram: { chatId: '3' }, notify: { telegram: false } },
       ]),
     };
-    const svc = createModeService({ store, wsManager, auth: { getSession: (id) => sessions[id] }, userStore, getTelegram: () => tg });
-    return { svc, vue, red, tg };
+    const onChange = jest.fn();
+    const svc = createModeService({ store, wsManager, auth: { getSession: (id) => sessions[id] }, userStore, getTelegram: () => tg, onChange });
+    return { svc, vue, red, tg, onChange };
   }
   const parsed = (w, i = 0) => JSON.parse(w.send.mock.calls[i][0]);
   const flush = () => new Promise((r) => setImmediate(r));
 
   test('смена режима: всем Vue объекта (любой уровень), Node-RED; об охране — в Telegram', async () => {
-    const { svc, vue, red, tg } = setup();
+    const { svc, vue, red, tg, onChange } = setup();
     const r = await svc.change('igumen', { mode: 'guard', on: true }, { username: 'ivan' }, 'app');
     await flush();
+    expect(onChange).toHaveBeenCalledWith('igumen', expect.objectContaining({ active: ['guard'] })); // перепроверка уведомлений
     expect(r).toMatchObject({ changed: true, delivered: 1, state: { active: ['guard'] } });
     expect(parsed(vue.v1)).toMatchObject({ type: 'response', request: 'modes', name: 'igumen', payload: { active: ['guard'], changedBy: 'ivan' } });
     expect(vue.v2.send).toHaveBeenCalled();

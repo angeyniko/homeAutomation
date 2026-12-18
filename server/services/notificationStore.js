@@ -11,6 +11,7 @@
 const fs = require('fs').promises;
 const path = require('path');
 const Joi = require('joi');
+const { MODE_IDS, conflictOf } = require('./modeStore');
 const nc = require('./notifyConfig.js');
 const { readFileSafely, readFileIfExists, writeFileSafely, resolveConfigPath } = require('./configStore');
 
@@ -78,12 +79,16 @@ const itemSchema = Joi.object({
   })).max(10).default([]),
   periods: Joi.array().items(periodSchema).max(10).default([]),
   cameras: Joi.array().items(Joi.string().pattern(KEY_RE)).max(16).unique().default([]),
+  // Режимы работы (docs/modes.md): уведомление действует, только когда включены ВСЕ выбранные; [] — всегда
+  modes: Joi.array().items(Joi.string().valid(...MODE_IDS)).max(MODE_IDS.length).unique().default([]),
   channel: Joi.string().valid(...CHANNELS).default('web'),
 }).prefs({ stripUnknown: true });
 
 function validateItem(raw) {
   const { error, value } = itemSchema.validate(raw, { abortEarly: true });
   if (error) throw storeError('BAD_NOTIFICATION', `Неверные данные уведомления: ${error.message}`);
+  const conflict = conflictOf(value.modes);
+  if (conflict) throw storeError('BAD_NOTIFICATION', `${conflict[0].toUpperCase()}${conflict.slice(1)} — уведомление никогда не сработает`);
   const bad = value.periods.find((p) => p.type === 'dates' && p.from > p.to);
   if (bad) throw storeError('BAD_NOTIFICATION', `Период ${bad.from} — ${bad.to}: дата начала позже окончания`);
   return value;

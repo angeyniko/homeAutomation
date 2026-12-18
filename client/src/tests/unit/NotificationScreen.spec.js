@@ -95,6 +95,12 @@ describe('NotificationScreen: новое уведомление', () => {
     await wrapper.findAll('.notification-chip').find((b) => b.text() === 'Ворота').trigger('click');
     await wrapper.find('[data-test="channel-both"]').trigger('click');
     expect(wrapper.find('[data-test="channel-hint"]').text()).toContain('подключившим бота');
+    expect(wrapper.find('[data-test="modes-hint"]').text()).toBe('Не выбраны — в любом режиме.');
+    await wrapper.find('[data-test="nmode-home"]').trigger('click');
+    await wrapper.find('[data-test="nmode-eco"]').trigger('click');
+    await wrapper.find('[data-test="nmode-guard"]').trigger('click'); // «Охрана» снимает «Все дома»
+    expect(wrapper.find('[data-test="nmode-home"]').classes()).not.toContain('active');
+    expect(wrapper.find('[data-test="modes-hint"]').text()).toContain('Только когда включены «Охрана» и «Эко»');
     await close();
 
     expect(posts()).toEqual([{
@@ -106,6 +112,7 @@ describe('NotificationScreen: новое уведомление', () => {
         intervals: [{ from: '08:00', to: '20:00' }],
         periods: [{ type: 'weekDays', days: [1] }],
         cameras: ['cam01'],
+        modes: ['guard', 'eco'],
         channel: 'both',
       },
     }]);

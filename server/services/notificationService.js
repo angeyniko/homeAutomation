@@ -32,6 +32,7 @@ function createNotificationService({
   userStore,
   getTelegram = () => null,
   getFrame = () => null,      // (dID, cameraId) => { jpeg, timestamp, cameraId, title } | null
+  getModes = async () => [],  // async (dID) => включённые режимы работы ['home', …]
   config = nc,
   now = Date.now,
   uuid = () => crypto.randomUUID(),
@@ -177,6 +178,16 @@ function createNotificationService({
       logger.logErrorMessage(`[notificationService] - значения ${dID}: ${e.message}`);
     }
 
+    // Режимы нужны, только если хоть одно уведомление от них зависит
+    let modes = [];
+    if (Object.values(items).some((it) => it.modes?.length)) {
+      try {
+        modes = (await getModes(dID)) || [];
+      } catch (e) {
+        logger.logErrorMessage(`[notificationService] - режимы ${dID}: ${e.message}`);
+      }
+    }
+
     const t = now();
     const next = { ...status };
     const outbox = []; // события рассылаются после записи статуса
@@ -184,7 +195,9 @@ function createNotificationService({
 
     for (const item of Object.values(items)) {
       const raw = values[item.room]?.[item.section]?.[item.item]?.value;
-      const monitored = rules.isMonitored(item, t);
+      const inWindow = rules.isMonitored(item, t);
+      const inModes = rules.modesMatch(item, modes);
+      const monitored = inWindow && inModes;
       const met = monitored && rules.checkCondition(item.condition, raw);
       const active = status[item.id]?.status === 'ON';
       const value = rules.normalizeValue(raw);
@@ -193,7 +206,7 @@ function createNotificationService({
         next[item.id] = await activate(dID, item, value, outbox);
         changed++;
       } else if (!met && active) {
-        next[item.id] = await reset(dID, item, status[item.id], { value, reason: monitored ? 'condition' : 'window' }, outbox);
+        next[item.id] = await reset(dID, item, status[item.id], { value, reason: !inWindow ? 'window' : (!inModes ? 'mode' : 'condition') }, outbox);
         changed++;
       }
     }
@@ -317,6 +330,7 @@ function get() {
       userStore: require('./userStore.js'),
       getTelegram: () => require('./telegramService.js').get(),
       getFrame: (dID, cameraId) => videoHub.getFrameFor(dID, cameraId),
+      getModes: async (dID) => (await require('./modeStore.js').createModeStore().get(dID)).active,
     });
   }
   return instance;

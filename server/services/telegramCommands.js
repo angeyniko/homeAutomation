@@ -209,7 +209,8 @@ function createTelegramCommands({
       if (p.type === 'monthDays') return `числа ${p.days.join(', ')}`;
       return p.days.map((d) => rules.WEEKDAY_NAMES[d]).join(', ');
     }).join('; ') || 'круглый год';
-    return `${iv}; ${pr}`;
+    const md = (item.modes || []).map((m) => modeDefs.titleOf(m)).join(' + ');
+    return `${iv}; ${pr}${md ? `; режим: ${md}` : ''}`;
   }
 
   // Уведомлений нет: объяснить, чей объект смотрит чат, — частая причина «в приложении есть, тут нет»

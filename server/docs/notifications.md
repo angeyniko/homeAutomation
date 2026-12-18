@@ -135,6 +135,7 @@
 | `intervals[]` | `{ from, to }`, `HH:MM`, до 10 | время суток, границы включительно, `from > to` — через полночь; пусто — сутки |
 | `periods[]` | до 10 | `dates` (с … по, включительно), `monthDays` (1–31), `weekDays` (1 — пн … 7 — вс); пусто — год |
 | `cameras[]` | id камер из `cameras.json`, до 16 | кадры к событию (камера должна быть видна dID) |
+| `modes[]` | `home` `guard` `eco` `normal` ([modes.md](modes.md)) | уведомление действует, только когда включены **все** выбранные режимы (`["guard","eco"]` — «Охрана + Эко»); пусто — в любом режиме. Взаимоисключающие пары вместе нельзя — `BAD_NOTIFICATION` |
 | `channel` | `web` \| `telegram` \| `both` | канал оповещения |
 | `createdAt`, `updatedAt`, `updatedBy` | ставит сервер | |
 
@@ -177,7 +178,8 @@
 ```
 
 Сброс — тот же формат со `status: "OFF"` и `reason`: `condition` (условие не выполняется),
-`window` (вне окна контроля), `removed` (условие удалено). На клиенте любой сброс, в том числе
+`window` (вне окна контроля), `mode` (режимы работы сменились), `removed` (условие удалено).
+Смена режима перепроверяет уведомления объекта сразу, не дожидаясь таймера. На клиенте любой сброс, в том числе
 `removed`, переводит статус и «прочитано» в OFF.
 
 ---
@@ -259,7 +261,10 @@ flowchart TD
   B --> C["raw = values[room][section][item].value"]
   C --> D{"isMonitored(item, сейчас МСК)?<br/>интервал суток И период календаря"}
   D -- нет --> M1["met = false (reason window)"]
-  D -- да --> E{"checkCondition(condition, raw)?"}
+  D -- да --> DM{"modesMatch: включены все modes?"}
+  DM -- нет --> M4["met = false (reason mode)"]
+  M4 --> G
+  DM -- да --> E{"checkCondition(condition, raw)?"}
   E -- да --> M2["met = true"]
   E -- нет --> M3["met = false (reason condition)"]
   M2 --> F{"статус уже ON?"}

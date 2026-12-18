@@ -134,6 +134,23 @@
             </div>
           </section>
 
+          <!-- Режимы работы (docs/modes.md): уведомление действует, только когда включены все выбранные -->
+          <section class="notification-section">
+            <h3>Режимы работы</h3>
+            <div class="notification-chips">
+              <button
+                v-for="m in modes"
+                :key="m.id"
+                type="button"
+                class="notification-chip"
+                :class="{ active: form.modes.includes(m.id) }"
+                :data-test="`nmode-${m.id}`"
+                @click="toggleMode(m.id)"
+              >{{ m.icon }} {{ m.title }}</button>
+            </div>
+            <p class="notification-hint" data-test="modes-hint">{{ modesHint }}</p>
+          </section>
+
           <!-- Дополнительные данные: кадры камер -->
           <section class="notification-section">
             <h3>Снимок с камер</h3>
@@ -177,6 +194,7 @@
 <script>
 import { mapGetters } from 'vuex';
 import { OPS, CHANNELS } from '@/store/modules/notifications';
+import { MODES, modeTitle, partnersOf } from '@/utils/modes';
 import logger from '@/store/modules/logger.js';
 
 const WEEK_DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -200,10 +218,17 @@ export default {
       channels: CHANNELS,
       weekDays: WEEK_DAYS,
       periodTitles: PERIOD_TITLES,
+      modes: MODES,
     };
   },
 
   computed: {
+    modesHint() {
+      const sel = this.form.modes;
+      if (!sel.length) return 'Не выбраны — в любом режиме.';
+      const names = sel.map((id) => `«${modeTitle(id)}»`).join(' и ');
+      return `Только когда ${sel.length > 1 ? 'включены' : 'включён'} ${names}. «Все дома» и «Охрана», «Эко» и «Норма» вместе не выбираются.`;
+    },
     // Куда уйдёт уведомление: «в приложении есть, в Telegram нет» — чаще всего канал «Веб»
     channelHint() {
       if (this.form.channel === 'web') return 'Только в приложении — в Telegram не отправляется.';
@@ -258,6 +283,7 @@ export default {
         intervals: [],
         periods: [],
         cameras: [],
+        modes: [],
         channel: 'web',
       };
     },
@@ -270,6 +296,7 @@ export default {
         intervals: clone(item.intervals || []),
         periods: clone(item.periods || []),
         cameras: [...(item.cameras || [])],
+        modes: [...(item.modes || [])],
         channel: item.channel || 'web',
       };
     },
@@ -294,6 +321,17 @@ export default {
       if (i >= 0) period.days.splice(i, 1);
       else period.days.push(day);
       period.days.sort((a, b) => a - b);
+    },
+
+    // Выбор режима снимает его пару: «Охрана» и «Все дома» вместе — уведомление никогда не сработает
+    toggleMode(id) {
+      const f = this.form;
+      if (f.modes.includes(id)) {
+        f.modes = f.modes.filter((x) => x !== id);
+        return;
+      }
+      const off = partnersOf(id);
+      f.modes = MODES.map((m) => m.id).filter((x) => x === id || (f.modes.includes(x) && !off.includes(x)));
     },
 
     toggleCamera(id) {
@@ -333,6 +371,7 @@ export default {
         intervals: f.intervals,
         periods: f.periods,
         cameras: f.cameras,
+        modes: f.modes,
         channel: f.channel,
       };
     },

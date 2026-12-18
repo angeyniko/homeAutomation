@@ -29,8 +29,14 @@ beforeEach(() => {
 describe('validateItem', () => {
   test('значения по умолчанию: без интервалов и периодов, канал web, лишние поля отброшены', () => {
     expect(validateItem({ ...base(), evil: 1 })).toEqual({
-      ...base(), unit: '', intervals: [], periods: [], cameras: [], channel: 'web',
+      ...base(), unit: '', intervals: [], periods: [], cameras: [], channel: 'web', modes: [],
     });
+  });
+
+  test('режимы работы: несколько; неизвестный и взаимоисключающие — ошибка', () => {
+    expect(validateItem(base({ modes: ['guard', 'eco'] })).modes).toEqual(['guard', 'eco']);
+    expect(() => validateItem(base({ modes: ['party'] }))).toThrow(/Неверные данные/);
+    expect(() => validateItem(base({ modes: ['home', 'guard'] }))).toThrow(/никогда не сработает/);
   });
 
   test('кириллица в имени параметра допустима (dСurrent)', () => {

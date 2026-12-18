@@ -14,7 +14,7 @@ const modes = require('./modeStore.js');
 
 const SOURCE_TEXT = { app: 'приложение', telegram: 'Telegram', cli: 'консоль', default: 'по умолчанию' };
 
-function createModeService({ store, wsManager, auth, userStore = null, getTelegram = () => null }) {
+function createModeService({ store, wsManager, auth, userStore = null, getTelegram = () => null, onChange = () => {} }) {
   function send(ws, raw) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(raw);
@@ -77,6 +77,12 @@ function createModeService({ store, wsManager, auth, userStore = null, getTelegr
     if (!changed) return { state: publicState(state), changed, delivered: 0 };
     broadcastToVue(dID, state);
     const delivered = pushToNodeRED(dID, state);
+    // Уведомления с условием «режим» — перепроверить сразу, не ждать таймера
+    try {
+      Promise.resolve(onChange(dID, state)).catch((e) => logger.logErrorMessage(`[modeService] - onChange ${dID}: ${e.message}`));
+    } catch (e) {
+      logger.logErrorMessage(`[modeService] - onChange ${dID}: ${e.message}`);
+    }
     const text = modes.describeChange({ ...request, off }, state.active);
     logger.logInfoMessage(
       `[modeService] - ${dID}: ${text}; активны: ${state.active.join(', ') || '—'} ` +
@@ -108,6 +114,7 @@ function get() {
       auth: require('./auth.js'),
       userStore: require('./userStore.js'),
       getTelegram: () => require('./telegramService.js').get(),
+      onChange: (dID) => require('./notificationService.js').get().checkDID(dID),
     });
   }
   return instance;

@@ -90,6 +90,11 @@ function isMonitored(item, t) {
   return inIntervals(item.intervals, parts.minutes) && inPeriods(item.periods, parts);
 }
 
+// Режимы работы: включены все режимы уведомления (нет режимов — всегда да)
+function modesMatch(item, active = []) {
+  return (item.modes || []).every((m) => active.includes(m));
+}
+
 function formatValue(raw, unit = '') {
   const v = normalizeValue(raw);
   if (v === null) return '—';
@@ -114,6 +119,7 @@ function describeParts(item, { status, value, reason } = {}) {
   const why = {
     condition: 'условие больше не выполняется',
     window: 'вне интервала или периода контроля',
+    mode: 'режим работы сменился',
     removed: 'уведомление удалено',
   }[reason] || 'сброшено';
   return { place, detail: `${why}${value !== undefined ? `, сейчас ${formatValue(value, item.unit)}` : ''}` };
@@ -126,6 +132,7 @@ function describe(item, opts = {}) {
 }
 
 module.exports = {
+  modesMatch,
   OPS,
   WEEKDAY_NAMES,
   normalizeValue,

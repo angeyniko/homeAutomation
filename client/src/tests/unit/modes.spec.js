@@ -53,6 +53,9 @@ function makeStore({ level = 2 } = {}) {
       scenarios: scenariosModule,
       websocket: { namespaced: true, actions: { send: (_, m) => { sent.push(m); return null; } } },
       popup: { namespaced: true, actions: { show: (_, p) => popup(p) } },
+      notifications: { namespaced: true, getters: { items: () => ({
+        a: { roomTitle: 'Прихожая', title: 'Движение', modes: ['guard', 'eco'] }, b: { roomTitle: 'Кухня', title: 'Протечка' },
+      }) } },
     },
     getters: { dID: () => 'igumen', level: () => level },
   });
@@ -111,6 +114,8 @@ describe('ModeList', () => {
     expect(w.find('[data-test="mode-guard"]').classes()).not.toContain('mode-card--on');
     expect(w.find('[data-test="mode-guard"] [data-test="pair"]').text()).toBe('Не вместе с «Все дома»');
     expect(w.find('[data-test="last-change"]').text()).toContain('— olga (Telegram)');
+    expect(w.find('[data-test="mode-guard"] [data-test="notif-usage"]').text()).toBe('Уведомления: Прихожая · Движение');
+    expect(w.find('[data-test="mode-home"] [data-test="notif-usage"]').exists()).toBe(false);
   });
 
   test('где используется: число, список со ссылками и пометками; без сценариев — надпись', async () => {

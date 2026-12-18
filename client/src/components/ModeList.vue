@@ -39,6 +39,9 @@
         </div>
         <p class="scenario-card-line">{{ m.hint }}</p>
         <p v-if="pairOf(m.id)" class="notification-hint" data-test="pair">Не вместе с «{{ pairOf(m.id) }}»</p>
+        <p v-if="notifUsage[m.id].length" class="scenario-card-line" data-test="notif-usage">
+          <b>Уведомления:</b> {{ notifUsage[m.id].join('; ') }}
+        </p>
 
         <!-- Где используется -->
         <template v-if="showUsage">
@@ -126,6 +129,16 @@ export default {
     },
     usage() {
       return modesUsage(this.$store.getters['scenarios/list'] || []);
+    },
+    // Уведомления параметров с условием «режим»: { modeId: ['Гостиная · Движение', …] }
+    notifUsage() {
+      const res = Object.fromEntries(MODES.map((m) => [m.id, []]));
+      const items = this.$store.getters['notifications/items'] || {};
+      for (const it of Object.values(items)) {
+        const name = [it.roomTitle || it.room, it.title || it.item].filter(Boolean).join(' · ');
+        for (const id of it.modes || []) if (res[id]) res[id].push(name);
+      }
+      return res;
     },
   },
 

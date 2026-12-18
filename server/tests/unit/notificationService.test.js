@@ -14,7 +14,8 @@ const ITEM = {
   condition: { op: 'gt', value: 25 }, intervals: [], periods: [], cameras: [], channel: 'web',
 };
 
-function setup({ items = { [ITEM.id]: ITEM }, value = 20, users = [], frames = {} } = {}) {
+function setup({ items = { [ITEM.id]: ITEM }, value = 20, users = [], frames = {}, modes = ['home'] } = {}) {
+  let activeModes = modes;
   const files = { items, status: null, media: new Map() };
   let values = { room01: { sensors: { dTemp01: { value } } } };
   let t = msk('2026-06-15T10:00');
@@ -59,6 +60,7 @@ function setup({ items = { [ITEM.id]: ITEM }, value = 20, users = [], frames = {
     userStore: { findUsersForNotification: jest.fn(async () => users) },
     getTelegram: () => tg,
     getFrame: (dID, cam) => frames[cam] || null,
+    getModes: async () => activeModes,
     config: { NOTIFICATION_CHECK_INTERVAL_MS: 1000 },
     now: () => t,
     uuid: () => `ev-${++n}`,
@@ -68,6 +70,7 @@ function setup({ items = { [ITEM.id]: ITEM }, value = 20, users = [], frames = {
   return {
     svc, store, files, tg, sockets, events,
     setValue: (v) => { values = { room01: { sensors: { dTemp01: { value: v } } } }; },
+    setModes: (m) => { activeModes = m; },
     setTime: (s) => { t = msk(s); },
   };
 }
@@ -146,6 +149,30 @@ describe('notificationService: события', () => {
     const { svc, sockets } = setup({ value: 26 });
     await svc.checkDID('igumen');
     expect(sockets.other.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('notificationService: режимы работы', () => {
+  test('уведомление с режимами действует, только когда включены все; смена режима — сброс с причиной', async () => {
+    const item = { ...ITEM, modes: ['guard', 'eco'] };
+    const { svc, events, setModes } = setup({ items: { [ITEM.id]: item }, value: 26, modes: ['home'] });
+    await svc.checkDID('igumen');
+    expect(events()).toHaveLength(0); // режимы не те
+    setModes(['guard']);
+    await svc.checkDID('igumen');
+    expect(events()).toHaveLength(0); // нужна ещё «Эко»
+    setModes(['guard', 'eco']);
+    await svc.checkDID('igumen');
+    expect(events().map((e) => e.payload.status)).toEqual(['ON']);
+    setModes(['home', 'eco']);
+    await svc.checkDID('igumen');
+    expect(events()[1].payload).toMatchObject({ status: 'OFF', reason: 'mode' });
+  });
+
+  test('без режимов — как раньше, режимы не запрашиваются', async () => {
+    const { svc, events } = setup({ value: 26, modes: [] });
+    await svc.checkDID('igumen');
+    expect(events().map((e) => e.payload.status)).toEqual(['ON']);
   });
 });
 
