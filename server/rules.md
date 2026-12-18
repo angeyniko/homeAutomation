@@ -82,7 +82,7 @@
 ### Обработка входящего сообщения от Vue
 1. `JSON.parse` и `checkMessage`: `validType`, для `post` ещё `validPost`. Невалидное сообщение отбрасывается без ответа и логируется.
 2. Проверка, что `type` разрешён для Dashboard. Иначе сообщение отбрасывается без ответа.
-3. `auth.checkMessageAccess(clientId, type, request, name)`: сессия, уровень (`REQUIRED_LEVEL`), `name === dID` сессии (уровень 3 исключён). Отказ даёт `error/accessError` с `payload: { code, message, type, request }`, коды `NO_SESSION`, `FORBIDDEN`, `DID_MISMATCH`.
+3. `auth.checkMessageAccess(clientId, type, request, name)`: сессия, уровень (`REQUIRED_LEVEL`), `name === dID` сессии (кроме уровня 4 — администратора системы; уровень 3 ограничен своим объектом). Отказ даёт `error/accessError` с `payload: { code, message, type, request }`, коды `NO_SESSION`, `FORBIDDEN`, `DID_MISMATCH`.
 4. Маршрутизация: `auth` → `handleAuth`, `get` → `handleGet`, `post` → `handlePost`, затем пересылка (см. «Рассылка»).
 
 ### Обработка входящего сообщения от NodeRED
@@ -165,7 +165,8 @@
 ### Права доступа (`REQUIRED_LEVEL`)
 - Уровень 1 — просмотр и управление: `get` `config`, `statistics`, `messages`, `videoCameras`, `videoSnapshot`, `notification`, `notificationStatus`, `notificationSnapshot`; `post` `setpoints`, `system`, `sensors`, `wsConnect`, `videoSubscribe`. Уведомления получают все пользователи `dID`.
 - Уровень 2 — настройки: `get` `schedules`, `scenarios`; `post` `notification` (создание, правка, удаление уведомлений), `scenarios` (сценарии автоматизации), `add/del/update` расписаний и статистики.
-- Уровень 3 — администратор: `get/videoStatus`; `post` `createUser`, `linkUserToDataSource`, `userConfigRequest`, `userConfigEdit`, `resetUserPassword`, `deleteUser`.
+- Уровень 3 — администратор своего объекта: `get/videoStatus`; `post` `devicesEdit`, `devicesScan`, `createUser`, `userConfigRequest`, `userConfigEdit`, `resetUserPassword`, `deleteUser` — только для пользователей своего `dID` и не уровня 4 (иначе `FOREIGN_USER`); назначить уровень 4 нельзя (`LEVEL_TOO_HIGH`); `createUser` — всегда в свой `dID`; `userConfigRequest` — только свой объект.
+- Уровень 4 — администратор системы (`authConfig.SUPER_LEVEL`): любой `dID` (проверка `DID_MISMATCH` его не касается), пользователи всех объектов, назначение уровня 4, `linkUserToDataSource` (перенос пользователя в другой объект — только он).
 - Пароль по умолчанию (`defaultPassword` в записи пользователя, наружу — только `hasDefaultPassword`): пароль, заданный администратором (`createUser`, `authAdmin setPassword`, `resetUserPassword` с `newPassword`; у первого пользователя — `DEFAULT_USER_PASSWORD`). Свой пароль (`auth/changePassword`) его не меняет. `resetUserPassword` без `newPassword` (и `authAdmin resetPassword`) удаляет пароль пользователя, возвращает пароль по умолчанию, ставит `mustChangePassword` и отзывает сессии; нет пароля по умолчанию — ошибка `NO_DEFAULT_PASSWORD`.
 - Неизвестный `request` получает `_default` своего типа (уровень 1). Для запросов, влияющих на безопасность, всегда задавать уровень явно.
 

@@ -351,7 +351,8 @@ export default {
             || await dispatch('notifications/handleResponse', response, { root: true })
             || await dispatch('scenarios/handleResponse', response, { root: true })
             || await dispatch('messages/handleResponse', response, { root: true })
-            || await dispatch('devices/handleResponse', response, { root: true });
+            || await dispatch('devices/handleResponse', response, { root: true })
+            || await dispatch('users/handleResponse', response, { root: true });
           if (!handled) await dispatch('config/handleConfigResponse', response, { root: true });
         }
         // Оповещения Node-RED и служб сервера (notify) → журнал «Сообщения» и карточка

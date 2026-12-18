@@ -380,15 +380,40 @@ const handlePost = async (clientId, data) => {
   const sendResponse = (request, payload) =>
     wsManager.sendToConnection('VUE_connections', clientId, 'response', request, dID, payload);
 
+  // Управление пользователями: администратор объекта (уровень 3) — только пользователи своего dID
+  // и не выше уровня 3; администратор системы (уровень 4) — любые
+  const isSuper = (actor?.level || 0) >= cfg.SUPER_LEVEL;
+  const denied = (message) => Object.assign(new Error(message), { code: 'FOREIGN_USER' });
+  const assertLevelAllowed = (level) => {
+    if (level !== undefined && Number(level) >= cfg.SUPER_LEVEL && !isSuper) {
+      throw Object.assign(new Error('Уровень 4 назначает только администратор системы'), { code: 'LEVEL_TOO_HIGH' });
+    }
+  };
+  const assertCanManage = async (username) => {
+    if (isSuper) return;
+    const target = await userStore.findUser(username);
+    if (!target) throw Object.assign(new Error('Пользователь не найден'), { code: 'NO_USER' });
+    if (!actor || target.dID !== actor.dID) throw denied('Пользователь другого объекта');
+    if (target.permissionLevel >= cfg.SUPER_LEVEL) throw denied('Администратора системы меняет только администратор системы');
+  };
+
   switch (data?.request) {
     // ── Пользователи ────────────────────────────────────────────────────
     case 'createUser': {
       try {
         const {
-          username, password, dataSource, permissionLevel,
+          username, password, permissionLevel,
           email, displayName, notify, mustChangePassword,
         } = pay;
         if (!username || !password || !permissionLevel) throw new Error('Отсутствуют обязательные поля');
+        assertLevelAllowed(permissionLevel);
+        // Администратор объекта создаёт пользователей только в своём объекте
+        let dataSource = pay.dataSource;
+        if (!isSuper) {
+          if (dataSource && dataSource !== actor?.dID) throw denied('Создавать пользователей можно только в своём объекте');
+          dataSource = actor?.dID;
+          if (!dataSource) throw denied('Нет объекта администратора');
+        }
         const res = await userStore.registerUser(
           username, password, permissionLevel, dataSource, dataSource,
           { email, displayName, notify, mustChangePassword: mustChangePassword === true }
@@ -404,6 +429,7 @@ const handlePost = async (clientId, data) => {
     case 'linkUserToDataSource': {
       try {
         const { userId, dataSourceId } = pay;
+        if (!isSuper) throw denied('Переносить пользователей между объектами может только администратор системы');
         const res = await userStore.linkUserToDataSource(userId, dataSourceId);
         if (res.revoked) auth.invalidateUserSessions(res.user.username);
         sendResponse('linkUserToDataSourceSuccess', { user: res.user });
@@ -415,10 +441,13 @@ const handlePost = async (clientId, data) => {
 
     case 'userConfigRequest': {
       try {
-        sendResponse('userConfig', {
-          users: await userStore.listUsers(),
-          datasources: await userStore.listDataSources(),
-        });
+        let users = await userStore.listUsers();
+        let datasources = await userStore.listDataSources();
+        if (!isSuper) {
+          users = users.filter((u) => u.dID === actor?.dID);
+          datasources = datasources.filter((d) => d.did === actor?.dID);
+        }
+        sendResponse('userConfig', { users, datasources });
       } catch (e) {
         sendError('userConfigError', e.message, { code: e.code || 'USER_CONFIG_ERROR' });
       }
@@ -437,6 +466,8 @@ const handlePost = async (clientId, data) => {
           err.code = 'SELF_EDIT';
           throw err;
         }
+        assertLevelAllowed(patch.permissionLevel);
+        await assertCanManage(username);
         const res = await userStore.updateUser(username, patch);
         if (res.revoked) auth.invalidateUserSessions(username);
         sendResponse('userConfigEditSuccess', { user: res.user, revoked: res.revoked });
@@ -451,6 +482,7 @@ const handlePost = async (clientId, data) => {
         // newPassword — новый пароль по умолчанию; без него — сброс к уже заданному паролю по умолчанию
         const { username, newPassword } = pay;
         if (!username) throw new Error('Отсутствует username');
+        await assertCanManage(username);
         const user = newPassword
           ? await userStore.setPassword(username, newPassword, { mustChange: true })
           : await userStore.resetPassword(username);
@@ -471,6 +503,7 @@ const handlePost = async (clientId, data) => {
           err.code = 'SELF_DELETE';
           throw err;
         }
+        await assertCanManage(username);
         const res = await userStore.deleteUser(username);
         auth.invalidateUserSessions(username);
         sendResponse('deleteUserSuccess', res);

@@ -141,7 +141,7 @@ async function main() {
 
     case 'setLevel': {
       const [username, level] = args;
-      if (!username || !level) throw new Error('usage: setLevel <username> <1|2|3>');
+      if (!username || !level) throw new Error('usage: setLevel <username> <1|2|3|4>');
       const { user } = await userStore.updateUser(username, { permissionLevel: level });
       console.log(`OK. "${user.username}": level=${user.permissionLevel}. Прежние JWT отозваны.`);
       break;
@@ -182,7 +182,7 @@ async function main() {
         '  node scripts/authAdmin.js setDID <username> <newDID> [sourceName]',
         '  node scripts/authAdmin.js createUser <username> <password> <level> [dID] [sourceName]',
         '  node scripts/authAdmin.js bump <username>',
-        '  node scripts/authAdmin.js setLevel <username> <1|2|3>',
+        '  node scripts/authAdmin.js setLevel <username> <1|2|3|4>      (4 — администратор системы: все объекты)',
         '  node scripts/authAdmin.js disable <username>',
         '  node scripts/authAdmin.js enable <username>',
         '  node scripts/authAdmin.js setEmail <username> [email]',

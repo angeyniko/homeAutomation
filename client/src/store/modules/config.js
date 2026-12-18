@@ -1,6 +1,7 @@
 // store/modules/config.js
 import logger from './logger';
 import { nowMoscow } from '@/utils/timeUtils';
+import { USER_ERRORS } from './users';
 
 const LIMITS = {
   schedules: parseInt(process.env.VUE_APP_LIM_SCHEDULE_ITEM, 10) || 8,
@@ -404,6 +405,11 @@ export default {
       }
       if (request === 'devicesScanError') {
         await dispatch('devices/handleScanError', response.payload || {}, { root: true });
+        return;
+      }
+      // Ошибки страницы «Пользователи» показывает сама страница (ждёт ответа на правку)
+      if (USER_ERRORS.includes(request)) {
+        await dispatch('users/handleError', { request, payload: response.payload || {} }, { root: true });
         return;
       }
 

@@ -299,12 +299,13 @@ function checkMessageAccess(clientId, type, request, name) {
   // 3. Остальное — сессия + уровень
   const s = getSession(clientId);
   if (!s) return { ok: false, code: 'NO_SESSION', message: 'Не авторизован' };
-  // name используется как dID в именах файлов: недопустимый не пропускаем никому, включая уровень 3
+  // name используется как dID в именах файлов: недопустимый не пропускаем никому, включая уровень 4
   if (name !== undefined && !cfg.isValidDID(name)) {
     logger.logErrorMessage(`[auth] - недопустимый dID от ${s.username}`);
     return { ok: false, code: 'DID_MISMATCH', message: 'Нет доступа к чужому источнику данных' };
   }
-  if (name !== undefined && s.level < 3 && name !== s.dID) {
+  // Чужой объект — только администратору системы (уровень 4); уровень 3 — администратор своего объекта
+  if (name !== undefined && s.level < cfg.SUPER_LEVEL && name !== s.dID) {
     logger.logErrorMessage(`[auth] - DID_MISMATCH: ${s.username} (${s.dID}) -> ${name}`);
     return { ok: false, code: 'DID_MISMATCH', message: 'Нет доступа к чужому источнику данных' };
   }

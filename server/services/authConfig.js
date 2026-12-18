@@ -91,7 +91,7 @@ const REQUIRED_LEVEL = {
     delstatistics: 2,
     updatestatistics: 2,
     createUser: 3,
-    linkUserToDataSource: 3,
+    linkUserToDataSource: 4, // перенос пользователя в другой объект — только администратор системы
     userConfigRequest: 3,
     userConfigEdit: 3,
     deleteUser: 3,
@@ -111,6 +111,12 @@ module.exports = {
   BCRYPT_ROUNDS: int(env.AUTH_BCRYPT_ROUNDS, 10), // bcryptjs на Raspberry Pi: 10 — разумный максимум
   MIN_PASSWORD_LEN: int(env.AUTH_MIN_PASSWORD_LEN, 8),
   MAX_PASSWORD_LEN: 72,                           // лимит bcrypt
+
+  // Уровни доступа: 1 — просмотр, 2 — управление, 3 — администратор своего объекта (dID),
+  // 4 — администратор системы: любой объект (данные и пользователи), уровень 4 назначает только он
+  ADMIN_LEVEL: 3,
+  SUPER_LEVEL: 4,
+  MAX_LEVEL: 4,
 
   LOGIN_MAX_ATTEMPTS: int(env.AUTH_LOGIN_MAX_ATTEMPTS, 5),
   LOGIN_IP_MAX_ATTEMPTS: int(env.AUTH_LOGIN_IP_MAX_ATTEMPTS, 20),

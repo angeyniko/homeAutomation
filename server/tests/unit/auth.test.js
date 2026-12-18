@@ -32,8 +32,18 @@ describe('auth.checkMessageAccess: изоляция по dID', () => {
     expect(res).toMatchObject({ ok: false, code: 'DID_MISMATCH' });
   });
 
-  test('администратор (уровень 3) не ограничен', () => {
-    expect(auth.checkMessageAccess('admin', 'post', 'createUser', 'other').ok).toBe(true);
+  test('администратор объекта (уровень 3) — только свой объект', () => {
+    expect(auth.checkMessageAccess('admin', 'post', 'createUser', 'd1').ok).toBe(true);
+    expect(auth.checkMessageAccess('admin', 'post', 'createUser', 'other').code).toBe('DID_MISMATCH');
+    expect(auth.checkMessageAccess('admin', 'get', 'config', 'other').code).toBe('DID_MISMATCH');
+  });
+
+  test('администратор системы (уровень 4) — любой объект; перенос пользователей — только ему', () => {
+    auth.setSession('root', session({ username: 'root', level: 4 }));
+    expect(auth.checkMessageAccess('root', 'get', 'config', 'other').ok).toBe(true);
+    expect(auth.checkMessageAccess('root', 'post', 'linkUserToDataSource', 'd1').ok).toBe(true);
+    expect(auth.checkMessageAccess('admin', 'post', 'linkUserToDataSource', 'd1').code).toBe('FORBIDDEN');
+    auth.clearSession('root');
   });
 
   test('без name проверка dID не выполняется (совместимость)', () => {
@@ -172,8 +182,8 @@ describe('auth: время жизни сессии и таймаут входа'
 describe('auth.checkMessageAccess: недопустимый dID', () => {
   afterEach(() => auth.forgetConnection('adm'));
 
-  test('отклоняется даже для администратора', () => {
-    auth.setSession('adm', session({ username: 'boss', level: 3 }));
+  test('отклоняется даже для администратора системы', () => {
+    auth.setSession('adm', session({ username: 'boss', level: 4 }));
     expect(auth.checkMessageAccess('adm', 'get', 'config', '../../etc/x'))
       .toMatchObject({ ok: false, code: 'DID_MISMATCH' });
     expect(auth.checkMessageAccess('adm', 'get', 'config', 'other_did').ok).toBe(true);

@@ -25,7 +25,7 @@
         <!-- На главной — одна активная вкладка (клик = следующая) -->
         <nav v-if="showTabs" class="top-nav top-nav--center" role="tablist">
           <div
-            class="settings-block-title clickable selected"
+            class="settings-block-title clickable header-tab"
             role="tab"
             aria-selected="true"
             :aria-label="`Вкладка: ${currentTabLabel}. Нажмите, чтобы переключить на следующую.`"
@@ -320,6 +320,8 @@ export default {
           ...(this.level >= 2 ? [{ label: 'Сценарии', action: 'scenarios' }] : []),
           // Устройства (devices.json Node-RED) — администратор, как и маршрут /devices
           ...(this.level >= 3 ? [{ label: 'Устройства', action: 'devices' }] : []),
+          // Пользователи объекта — администратор, как и маршрут /users
+          ...(this.level >= 3 ? [{ label: 'Пользователи', action: 'users' }] : []),
           { label: 'Настройки', action: 'settings' }, // Новый пункт
           { label: 'Выйти',     action: 'logout'   },
         ],

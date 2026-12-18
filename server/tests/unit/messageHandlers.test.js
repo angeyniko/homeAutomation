@@ -6,6 +6,7 @@ jest.mock('../../services/userStore', () => ({
   clearTelegram: jest.fn(),
   setPassword: jest.fn(),
   resetPassword: jest.fn(),
+  findUser: jest.fn(),
   deleteUser: jest.fn(),
   linkUserToDataSource: jest.fn(),
   listUsers: jest.fn(),
@@ -61,10 +62,13 @@ const sent = (request) => wsManager.sendToConnection.mock.calls.find((c) => c[3]
 beforeEach(() => {
   jest.clearAllMocks();
   auth.getSession.mockReturnValue({ username: 'boss', level: 3, dID: 'd1' });
+  userStore.findUser.mockImplementation(async (username) => ({ username, dID: 'd1', permissionLevel: 1 }));
 });
+const asSuper = () => auth.getSession.mockReturnValue({ username: 'root', level: 4, dID: 'd1' });
 
 describe('handlePost: пользователи', () => {
-  test('createUser передаёт email, имя и настройки', async () => {
+  test('createUser передаёт email, имя и настройки (администратор системы — в любой объект)', async () => {
+    asSuper();
     userStore.registerUser.mockResolvedValue({ user: { username: 'ivan' }, userCreated: true });
     await post('createUser', {
       username: 'ivan', password: 'longpassword', permissionLevel: 1, dataSource: 'h1',
@@ -77,7 +81,8 @@ describe('handlePost: пользователи', () => {
     expect(sent('createUserSuccess')).toBeDefined();
   });
 
-  test('createUser без dataSource допустим (dID выводится из имени)', async () => {
+  test('createUser без dataSource у администратора системы допустим (dID выводится из имени)', async () => {
+    asSuper();
     userStore.registerUser.mockResolvedValue({ user: {}, userCreated: true });
     await post('createUser', { username: 'ivan', password: 'longpassword', permissionLevel: 1 });
     expect(userStore.registerUser.mock.calls[0].slice(3, 5)).toEqual([undefined, undefined]);
@@ -89,11 +94,66 @@ describe('handlePost: пользователи', () => {
     expect(sent('createUserError')).toBeDefined();
   });
 
-  test('userConfigRequest возвращает пользователей и источники', async () => {
-    userStore.listUsers.mockResolvedValue([{ username: 'a' }]);
-    userStore.listDataSources.mockResolvedValue([{ did: 'd1' }]);
+  test('userConfigRequest: администратор объекта видит только свой объект', async () => {
+    userStore.listUsers.mockResolvedValue([{ username: 'a', dID: 'd1' }, { username: 'b', dID: 'd2' }]);
+    userStore.listDataSources.mockResolvedValue([{ did: 'd1' }, { did: 'd2' }]);
     await post('userConfigRequest', {});
-    expect(sent('userConfig')[5]).toEqual({ users: [{ username: 'a' }], datasources: [{ did: 'd1' }] });
+    expect(sent('userConfig')[5]).toEqual({ users: [{ username: 'a', dID: 'd1' }], datasources: [{ did: 'd1' }] });
+  });
+
+  test('userConfigRequest: администратор системы видит все объекты', async () => {
+    asSuper();
+    userStore.listUsers.mockResolvedValue([{ username: 'a', dID: 'd1' }, { username: 'b', dID: 'd2' }]);
+    userStore.listDataSources.mockResolvedValue([{ did: 'd1' }, { did: 'd2' }]);
+    await post('userConfigRequest', {});
+    expect(sent('userConfig')[5].users).toHaveLength(2);
+    expect(sent('userConfig')[5].datasources).toHaveLength(2);
+  });
+
+  test('createUser: администратор объекта — только в свой объект и не выше уровня 3', async () => {
+    userStore.registerUser.mockResolvedValue({ user: {}, userCreated: true });
+    await post('createUser', { username: 'ivan', password: 'longpassword', permissionLevel: 1 });
+    expect(userStore.registerUser.mock.calls[0].slice(3, 5)).toEqual(['d1', 'd1']);
+    await post('createUser', { username: 'petr', password: 'longpassword', permissionLevel: 1, dataSource: 'd2' });
+    await post('createUser', { username: 'root2', password: 'longpassword', permissionLevel: 4 });
+    expect(userStore.registerUser).toHaveBeenCalledTimes(1);
+    const codes = wsManager.sendToConnection.mock.calls.filter((c) => c[3] === 'createUserError').map((c) => c[5].code);
+    expect(codes).toEqual(['FOREIGN_USER', 'LEVEL_TOO_HIGH']);
+  });
+
+  test('чужой объект и уровень 4: правка, сброс, удаление запрещены администратору объекта', async () => {
+    userStore.findUser.mockImplementation(async (username) => (username === 'root'
+      ? { username, dID: 'd1', permissionLevel: 4 } : { username, dID: 'd2', permissionLevel: 1 }));
+    await post('userConfigEdit', { username: 'other', patch: { disabled: true } });
+    await post('resetUserPassword', { username: 'other' });
+    await post('deleteUser', { username: 'other' });
+    await post('resetUserPassword', { username: 'root' });
+    expect(userStore.updateUser).not.toHaveBeenCalled();
+    expect(userStore.resetPassword).not.toHaveBeenCalled();
+    expect(userStore.deleteUser).not.toHaveBeenCalled();
+    expect(sent('userConfigEditError')[5].code).toBe('FOREIGN_USER');
+    expect(sent('deleteUserError')[5].code).toBe('FOREIGN_USER');
+    expect(auth.invalidateUserSessions).not.toHaveBeenCalled();
+  });
+
+  test('назначить уровень 4 может только администратор системы', async () => {
+    await post('userConfigEdit', { username: 'ivan', patch: { permissionLevel: 4 } });
+    expect(sent('userConfigEditError')[5].code).toBe('LEVEL_TOO_HIGH');
+    expect(userStore.updateUser).not.toHaveBeenCalled();
+    asSuper();
+    userStore.findUser.mockResolvedValue({ username: 'ivan', dID: 'd2', permissionLevel: 1 });
+    userStore.updateUser.mockResolvedValue({ user: { username: 'ivan' }, revoked: true });
+    await post('userConfigEdit', { username: 'ivan', patch: { permissionLevel: 4 } });
+    expect(userStore.updateUser).toHaveBeenCalledWith('ivan', { permissionLevel: 4 });
+  });
+
+  test('linkUserToDataSource — только администратор системы', async () => {
+    userStore.linkUserToDataSource.mockResolvedValue({ user: {}, revoked: true });
+    await post('linkUserToDataSource', { userId: 2, dataSourceId: 2 });
+    expect(userStore.linkUserToDataSource).not.toHaveBeenCalled();
+    asSuper();
+    await post('linkUserToDataSource', { userId: 2, dataSourceId: 2 });
+    expect(userStore.linkUserToDataSource).toHaveBeenCalled();
   });
 
   test('userConfigEdit: отзыв сессий при revoked', async () => {
@@ -162,6 +222,7 @@ describe('handlePost: пользователи', () => {
   });
 
   test('linkUserToDataSource сбрасывает сессии при смене dID', async () => {
+    asSuper();
     userStore.linkUserToDataSource.mockResolvedValue({ user: { username: 'ivan' }, revoked: true });
     await post('linkUserToDataSource', { userId: 2, dataSourceId: 3 });
     expect(auth.invalidateUserSessions).toHaveBeenCalledWith('ivan');

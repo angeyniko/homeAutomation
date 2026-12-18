@@ -125,7 +125,7 @@ import { useRouter } from 'vue-router';
 import logger from '@/store/modules/logger';
 import { formatDateTime, formatDuration } from '@/utils/timeUtils';
 
-const LEVELS = { 1: 'просмотр', 2: 'управление', 3: 'администратор объекта' };
+const LEVELS = { 1: 'просмотр', 2: 'управление', 3: 'администратор объекта', 4: 'администратор системы' };
 
 export default {
   name: 'AppProfile',

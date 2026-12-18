@@ -141,6 +141,14 @@ describe('userStore: управление', () => {
     expect(res.revoked).toBe(true);
   });
 
+  test('уровни 1–4; 5 и 0 отклоняются', async () => {
+    loadStore();
+    await store.registerUser('root', 'longpassword', 4, 'h1');
+    expect((await store.findUser('root')).permissionLevel).toBe(4);
+    await expect(store.registerUser('bad', 'longpassword', 5, 'h1')).rejects.toMatchObject({ code: 'BAD_LEVEL' });
+    await expect(store.updateUser('root', { permissionLevel: 0 })).rejects.toMatchObject({ code: 'BAD_LEVEL' });
+  });
+
   test('setPassword с mustChange', async () => {
     loadStore();
     await store.registerUser('ivan', 'longpassword', 1, 'h1');

@@ -87,6 +87,13 @@ const routes = [
         props: (route) => ({ deviceId: String(route.params.id) }),
       },
       {
+        // Пользователи своего объекта: уровень, блокировка, сброс пароля, удаление, новый пользователь
+        path: 'users',
+        name: 'Users',
+        component: () => import('@/components/UserList.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Пользователи' },
+      },
+      {
         // Журнал оповещений Node-RED и служб сервера
         path: 'messages',
         name: 'Messages',

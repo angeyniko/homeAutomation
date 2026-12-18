@@ -28,14 +28,14 @@ const USERS_FILE = env.USERS_FILE || './data/users.enc';
 const KEY_FILE = env.AUTH_KEY_FILE || './data/auth.key';
 const DEFAULT_DID = env.DEFAULT_USER_DID || 'poddy_base';
 const DEFAULT_NAME = env.DEFAULT_USER_NAME || 'poddy';
-const DEFAULT_LEVEL = parseInt(env.DEFAULT_USER_LEVEL, 10) || 3;
+const DEFAULT_LEVEL = Math.min(Math.max(parseInt(env.DEFAULT_USER_LEVEL, 10) || 3, 1), cfg.MAX_LEVEL);
 const DEFAULT_SOURCE = env.DEFAULT_USER_SOURCE || 'PoddyBase';
 
 const SCHEMA_VERSION = 2;
 const USERNAME_RE = /^[\p{L}\p{N}_.-]{3,32}$/u;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_SEVERITIES = ['info', 'warning', 'alarm'];
-const ADMIN_LEVEL = 3;
+const ADMIN_LEVEL = cfg.ADMIN_LEVEL; // 3 и 4 — администраторы (правило «последнего администратора»)
 
 let cache = null;
 let masterKey = null;
@@ -329,7 +329,9 @@ function checkPasswordPolicy(p) {
 
 function parseLevel(level) {
   const lvl = parseInt(level, 10);
-  if (![1, 2, 3].includes(lvl)) throw authError('BAD_LEVEL', 'Уровень доступа должен быть 1, 2 или 3');
+  if (!(lvl >= 1 && lvl <= cfg.MAX_LEVEL)) {
+    throw authError('BAD_LEVEL', `Уровень доступа должен быть от 1 до ${cfg.MAX_LEVEL}`);
+  }
   return lvl;
 }
 
@@ -470,13 +472,15 @@ async function registerUser(username, password, level, dID, sourceName, extra = 
     if (data.users.some((u) => norm(u.username) === norm(username))) {
       throw authError('USER_EXISTS', 'Пользователь уже существует');
     }
+    // Объект уже есть — у пользователя его название, а не то, что пришло в запросе
+    const existing = data.datasources.find((d) => d.did === finalDID);
     const user = newUserRecord({
       id: nextId(data.users),
       username,
       hash,
       level: lvl,
       did: finalDID,
-      source: finalSource,
+      source: existing?.name || finalSource,
       email,
       displayName,
       mustChangePassword: extra.mustChangePassword,

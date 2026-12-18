@@ -47,7 +47,7 @@ TRUST_PROXY=FALSE                    # true — приложение откры�
 DEFAULT_USER_NAME='poddy'
 DEFAULT_USER_PASSWORD='poddyPASS'
 DEFAULT_USER_DID='poddy_base'
-DEFAULT_USER_LEVEL=1
+DEFAULT_USER_LEVEL=4                 # первый пользователь: 4 — администратор системы (все объекты), 3 — администратор своего объекта
 DEFAULT_USER_SOURCE='PoddyBase'
 
 DATA_DIR='./.configData'             # папка конфигураций: <dID>.json, modbusMap.json, cameras.json. Не задан — ./.configData; пустое значение — сервер не запустится

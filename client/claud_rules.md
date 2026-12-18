@@ -38,7 +38,7 @@
 - `App.vue` — корень: спрайт иконок, `router-view`, popup, dropdown, действия меню; при `isAuthenticated` — `initializeSetpointsManager` → `config/initialize`.
 - `router/routes.js` — маршруты и `navigationGuard`.
 - `store/index.js` — корневой стор: менеджер уставок (`settingsData`), выбор пользователя, `showSetpoint`.
-- `store/modules/` — `auth`, `websocket`, `config`, `sortParams`, `settingsConfig`, `popup`, `dropdown`, `log`, `appearance` (тема фона), `video` (камеры, кадры по камерам, подписка), `notifications` (уведомления: конфигурация, статусы, экран, окно), `scenarios` (сценарии автоматизации: набор dID, правка с ожиданием ответа), `service` (демо-период, ТО и `passwordMinLength` из `loginSuccess.service`: после окончания демо — попап при каждом нажатии, слушатель `click` в `App.vue`; ТО — попап со ссылкой раз в месяц, отметка `maintenanceShown:<dID>:<логин>` в localStorage); `logger.js` — утилита, не модуль Vuex.
+- `store/modules/` — `auth`, `websocket`, `config`, `sortParams`, `settingsConfig`, `popup`, `dropdown`, `log`, `appearance` (тема фона), `video` (камеры, кадры по камерам, подписка), `notifications` (уведомления: конфигурация, статусы, экран, окно), `scenarios` (сценарии автоматизации: набор dID, правка с ожиданием ответа), `users` (пользователи объекта, правки — промисы по одной, ошибки `*Error` сюда направляет `config/handleServerError`), `service` (демо-период, ТО и `passwordMinLength` из `loginSuccess.service`: после окончания демо — попап при каждом нажатии, слушатель `click` в `App.vue`; ТО — попап со ссылкой раз в месяц, отметка `maintenanceShown:<dID>:<логин>` в localStorage); `logger.js` — утилита, не модуль Vuex.
 - `store/classes/manageSetpoints.js` — класс `ManageSetpoints` (объект `settingsData`).
 - `utils/` — `timeUtils`, `timeFieldEditor`, `checkOverlap`, `jwt` (только `exp`), `sensorIcons`, `mainTabs` (вкладки главного экрана — единственный источник), `tone`, `scenarioModel` (сценарии: точки, черновик, проверка, текст), `scenarioTemplates` (шаблоны сценариев).
 - `components/` — `MainView` (оболочка), `MainBody`, `MainBodyValue`, `MainBodySettings` (+ `MainBodySchedule`, `MainBodyStatistic`), `SetpointScreen`, `NotificationScreen` (настройка уведомления), `NotificationPopup` (окно уведомлений), `ScenarioList` (экран «Сценарии»), `ScenarioEditor` (+ `ScenarioCondition`, `ScenarioAction`, `ScenarioPointSelect`, `DurationInput`), `SensorIcon`, `SensorIconSprite`, `CameraGrid` (+ `CameraCard`, `CameraScreen`), `TopNav`, `MenuDropdown`, `PopupMenu`, `AppLogin`, `AppProfile`, `AppSettings`, `AccessDenied`.
@@ -119,6 +119,7 @@
 | `/scenarios` | `Scenarios` | `ScenarioList` | `requiredLevel: 2`, `title: 'Сценарии'` |
 | `/scenarios/new?template=<ключ>` | `ScenarioNew` | `ScenarioEditor` (`template`) | `requiredLevel: 2` |
 | `/scenarios/:id` | `ScenarioEditor` | `ScenarioEditor` (`scenarioId`) | `requiredLevel: 2` |
+| `/users` | `Users` | `UserList` (уровень 3 — пользователи своего объекта, уровень 4 — всех объектов, с полем «Объект» и выбором объекта для нового: уровень, блокировка, сброс пароля, удаление, новый пользователь; `store/modules/users.js`) | `requiredLevel: 3`, `title: 'Пользователи'` |
 | `/profile` | `AppProfile` | `AppProfile` (учётная запись, объект, подключение, Telegram, выход) | `requiredLevel: 1`, `title: 'Профиль'` |
 | `/preferences` | `AppSettings` | `AppSettings` (версия, тема фона, режим устройства) | `requiredLevel: 1`, `title: 'Настройки'` |
 | `/login` | `Login` | `AppLogin` | `public` |
@@ -128,7 +129,7 @@
 
 - `navigationGuard`: `public` → пропуск (авторизованного с `/login` — на `/`); нет `requiresAuth` → пропуск; не авторизован → `localStorage.redirectPath` + `/login`; временный пароль (`auth/mustChangePassword`) → `redirectPath` + `/change-password` с любого маршрута, кроме самой смены (после смены — на `redirectPath`, по желанию из профиля — назад в `/profile`); `level` ниже максимального `requiredLevel` по matched → `/access-denied`.
 - `redirectPath` перед использованием проверяется (`AppLogin.safeRedirect`: начинается с `/`, не с `//`).
-- Меню шапки (`MainView.openMenu` → `App.onDropdownSelect`): `profile`, `scenarios` (`/scenarios`, только уровень ≥ 2), `settings` (`/preferences`), `logout`. Пункт меню без обработчика не добавлять.
+- Меню шапки (`MainView.openMenu` → `App.onDropdownSelect`): `messages`, `profile`, `scenarios` (`/scenarios`, только уровень ≥ 2), `devices` и `users` (`/devices`, `/users`, уровень ≥ 3), `settings` (`/preferences`), `logout`. Пункт меню без обработчика не добавлять.
 - Заголовок шапки `MainView` на дочерних экранах — `meta.title` маршрута (иначе «Настройки» / «Панель управления»).
 
 ## Конфигурация устройства

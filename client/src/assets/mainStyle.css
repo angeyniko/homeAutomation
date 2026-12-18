@@ -163,7 +163,11 @@ body,
      Ночь  — плашки темнее на 10 %: 0.44 / 0.6 вместо 0.34 / 0.5.
      Океан — плашки темнее на 20 %: 0.7 / 0.85 вместо 0.5 / 0.65.
      По умолчанию, Свой цвет, Ночь — подписи комнат остаются светлыми (#E0DFE7, тёмная тень):
-             тёмно-серые на тёмном фоне не видны. Размер и шрифт — как во всех темах. */
+             тёмно-серые на тёмном фоне не видны. Размер и шрифт — как во всех темах.
+
+   Изменения 3 (18.12.2026):
+     Все темы — переключатель типов данных в шапке («Панель управления ›») оформлен как подписи
+             комнат (класс .header-tab, переменные --room-title-*) вместо оранжевого мелкого текста. */
 .app.bg-theme--default {
   --glass: rgba(120, 120, 128, 0.34);
   --glass-strong: rgba(120, 120, 128, 0.5);
@@ -313,6 +317,18 @@ nav a.router-link-exact-active {
   font-weight: 400;
   opacity: calc(0.6 + var(--glass-muted-lift, 0));
 }
+/* Переключатель типов данных («Панель управления ›») — как подписи комнат: те же
+   --room-title-* (тёмно-серый на фото-фонах, светлый в тёмных темах), см. «ТЕМА ОФОРМЛЕНИЯ» */
+.header-tab {
+  color: var(--room-title-color);
+  font-family: var(--room-title-font);
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-shadow: var(--room-title-shadow);
+}
+.header-tab p { margin: 0; }
+.header-tab .tab-chevron { font-size: 1.1em; font-weight: 700; opacity: 0.7; }
 .header-divider {
   width: 100%;
   height: 1px;
@@ -2356,3 +2372,14 @@ select.device-input option { color: #000; }
 .device-errors li:first-child { font-weight: 600; }
 .device-found { cursor: default; }
 .device-sample { margin: 0; padding-left: 1.1rem; font-size: 0.8rem; opacity: 0.8; overflow-wrap: anywhere; font-family: monospace; }
+
+/* Пользователи (UserList, /users): карточки — .settings-group, строки — .profile-row, формы — .login-form */
+.users-card--disabled { opacity: 0.7; }
+.users-self { font-weight: 400; font-size: 0.9rem; opacity: calc(0.7 + var(--glass-muted-lift, 0)); }
+.users-level { max-width: 100%; }
+.users-note { margin: 0.8rem 0 0; }
+.users-actions { margin: 0.9rem 0 0; }
+.users-reset { margin-top: 0.9rem; }
+.users-result { margin: 0.7rem 0 0; font-size: 0.9rem; text-align: left; }
+.users-result--ok { color: var(--green); }
+.users-result--error { color: var(--red); }
