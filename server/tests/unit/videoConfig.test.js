@@ -163,4 +163,29 @@ describe('videoConfig.loadCameras', () => {
     expect(res.cameras).toEqual([]);
     expect(res.errors).toHaveLength(1);
   });
+
+  test('висячая запятая — в ошибке подсказка и команда проверки', () => {
+    const res = loadCameras(env(), { readFile: () => '{ "cameras": [ { "id": "cam01", "source": "test" }, ] }' });
+    expect(res).toMatchObject({ cameras: [], invalid: true });
+    expect(res.errors[0]).toMatch(/^\/data\/cameras\.json: .*проверьте запятую после последнего элемента/);
+    expect(res.errors[0]).toContain(`node -e "JSON.parse(require('fs').readFileSync('/data/cameras.json','utf8'))"`);
+  });
+
+  test('значения вне диапазона: камера работает со значением по умолчанию, в errors — предупреждение', () => {
+    const res = fromJson({
+      defaults: { quality: 40 },
+      cameras: [{
+        id: 'cam01', source: 'rtsp://u:p@h/s', previewIntervalMs: 300, fullIntervalMs: 'часто', maxWidth: 8000,
+        test: { rate: 0 },
+      }],
+    });
+    expect(res.cameras[0]).toMatchObject({ id: 'cam01', previewIntervalMs: 5000, fullIntervalMs: 1000, maxWidth: 640, quality: 3 });
+    expect(res.errors).toEqual([
+      'камера cam01: previewIntervalMs=300 меньше 500 — взято 5000',
+      'камера cam01: fullIntervalMs="часто" не целое число — взято 1000',
+      'камера cam01: maxWidth=8000 больше 4096 — взято 640',
+      'камера cam01: quality=40 больше 31 — взято 3',
+      'камера cam01: test.rate=0 меньше 1 — взято 10',
+    ]);
+  });
 });

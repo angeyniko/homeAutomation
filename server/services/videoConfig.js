@@ -157,7 +157,12 @@ function loadCameras(env = process.env, {
     raw = JSON.parse(readFile(file));
   } catch (e) {
     if (e.code !== 'ENOENT') {
-      errors.push(`${file}: ${e.message}`);
+      // Частая ошибка ручной правки — висячая запятая после последней камеры
+      const hint = e instanceof SyntaxError
+        ? '; проверьте запятую после последнего элемента списка или поля; проверка: ' +
+          `node -e "JSON.parse(require('fs').readFileSync('${file}','utf8'))"`
+        : '';
+      errors.push(`${file}: ${e.message}${hint}`);
       return { file, cameras: [], errors, legacy: false, invalid: true };
     }
     const count = mockCount(env);
@@ -186,9 +191,17 @@ function normalizeDIDs(value, isValidDID) {
 }
 
 function normalizeCameras(raw, base, isValidDID, errors) {
-  const int = (v, d, min, max = Infinity) => {
+  // Число вне диапазона заменяется значением по умолчанию — камера работает, но в errors остаётся
+  // предупреждение: «камера cam01: previewIntervalMs=300 меньше 500 — взято 5000»
+  let warnId = '';
+  const int = (v, d, min, max = Infinity, name = '') => {
     const n = Number(v);
-    return Number.isInteger(n) && n >= min && n <= max ? n : d;
+    if (Number.isInteger(n) && n >= min && n <= max) return n;
+    if (name && v !== undefined && v !== null && v !== '') {
+      const why = !Number.isInteger(n) ? 'не целое число' : n < min ? `меньше ${min}` : `больше ${max}`;
+      errors.push(`камера ${warnId}: ${name}=${JSON.stringify(v)} ${why} — взято ${d}`);
+    }
+    return d;
   };
   const defaults = raw && typeof raw.defaults === 'object' && raw.defaults ? raw.defaults : {};
   const list = Array.isArray(raw && raw.cameras) ? raw.cameras : [];
@@ -212,22 +225,23 @@ function normalizeCameras(raw, base, isValidDID, errors) {
 
     const test = { size: '1280x720', rate: 10, noise: 20, ...(typeof c.test === 'object' && c.test ? c.test : {}) };
     ids.add(c.id);
+    warnId = c.id;
     cameras.push({
       id: c.id,
       title: String(c.title || c.id).slice(0, 64),
       source,
       dIDs,                      // ['*'] — все пользователи
       dID: dIDs.join(','),       // для логов и статистики
-      minLevel: int(c.minLevel, base.minLevel, 1, 3),
-      previewIntervalMs: int(c.previewIntervalMs, base.snapshotInterval, 500),
-      fullIntervalMs: int(c.fullIntervalMs, 1000, 200),
-      maxWidth: int(c.maxWidth, base.snapshotMaxWidth || 640, 0, 4096),
-      quality: int(c.quality, base.snapshotQuality, 2, 31),
+      minLevel: int(c.minLevel, base.minLevel, 1, 3, 'minLevel'),
+      previewIntervalMs: int(c.previewIntervalMs, base.snapshotInterval, 500, Infinity, 'previewIntervalMs'),
+      fullIntervalMs: int(c.fullIntervalMs, 1000, 200, Infinity, 'fullIntervalMs'),
+      maxWidth: int(c.maxWidth, base.snapshotMaxWidth || 640, 0, 4096, 'maxWidth'),
+      quality: int(c.quality, base.snapshotQuality, 2, 31, 'quality'),
       archive: c.archive === true,
       test: {
         size: SIZE_RE.test(String(test.size)) ? String(test.size) : '1280x720',
-        rate: int(test.rate, 10, 1, 60),
-        noise: int(test.noise, 20, 0, 100),
+        rate: int(test.rate, 10, 1, 60, 'test.rate'),
+        noise: int(test.noise, 20, 0, 100, 'test.noise'),
       },
     });
   });

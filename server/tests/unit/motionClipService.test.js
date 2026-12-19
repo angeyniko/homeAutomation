@@ -10,7 +10,8 @@ const http = require('http');
 const express = require('express');
 const logger = require('../../services/logger');
 const {
-  createMotionClipService, createCameraEventsRouter, parseCameraEvent, parseFfmpegMajor, uploadTimeoutMs,
+  createMotionClipService, createCameraEventsRouter, parseCameraEvent, parseFfmpegMajor, uploadTimeoutMs, maskEventUrl,
+  ffprobePath, loadClipConfig,
 } = require('../../services/motionClipService');
 
 const CAMERA = { id: 'cam01', title: 'Двор', dID: 'igumen', minLevel: 1, source: 'rtsp://u:secret@10.0.0.5/s' };
@@ -35,7 +36,8 @@ function fakeSpawn({ bytes = 2048, code = 0, delay = 5 } = {}) {
 
 function setup({
   spawnOpts, users = [{ username: 'anna', dID: 'igumen', telegram: { chatId: 1 } }], telegram, keep = true, cooldownSec = 60,
-  major = 4, frame = null, extra = '', alerts = {}, modes = ['home'],
+  major = 4, frame = null, extra = '', alerts = {}, modes = ['home'], now = Date.now,
+  probe = async () => 3, inputArgs = '',
 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-'));
   const { spawn, calls } = fakeSpawn(spawnOpts);
@@ -62,12 +64,14 @@ function setup({
     getAlertSettings: async (dID, cameraId) => alerts[cameraId],
     getModes: async () => modes,
     notifyWeb,
+    now,
+    probeDuration: probe,
   });
   service.init({
     token: 'tok', eventTypes: ['vmd'], tamperTypes: ['shelteralarm'], tamperCooldownSec: 300,
     seconds: 3, cooldownSec, maxParallel: 2, transcode: false,
     tmpDir: path.join(dir, 'tmp'), keepDir: keep ? path.join(dir, 'keep') : '',
-    keepDays: 7, keepMaxMb: 0, keepSweepMin: 60, maxMb: 49, rtspTimeoutSec: 10, uploadMinKbit: 500,
+    keepDays: 7, keepMaxMb: 0, keepSweepMin: 60, maxMb: 49, rtspTimeoutSec: 10, uploadMinKbit: 500, inputArgs,
   });
   return { service, calls, tg, dir, opened, notifyWeb };
 }
@@ -151,7 +155,53 @@ describe('motionClipService', () => {
     expect(text).toMatch(/#1: решение: inactive — конец события/);
     expect(text).toMatch(/#2: решение: ignored — тип не входит/);
     expect(text).toMatch(/camX#3: решение: unknown-camera/);
-    expect(text).toMatch(/#6: пауза камеры: осталось \d+ с/);
+    expect(text).toMatch(/#5: решение: cooldown — клип этой камеры ещё пишется/);
+  });
+
+  test('повторы в паузе: в журнале только первое, остальные — одной строкой итога', async () => {
+    process.env.LOG_LEVEL = 'dev_video';
+    logger.initLogging();
+    let clock = 1000000;
+    const { service } = setup({ now: () => clock });
+    const vmd = { type: 'VMD', state: 'active' };
+    expect(await service.handleEvent('cam01', vmd)).toBe('started');
+    await service.whenIdle();
+    clock += 1000;
+    expect(await service.handleEvent('cam01', vmd)).toBe('cooldown'); // первое в паузе — с объяснением
+    const before = videoLines().length;
+    for (let i = 0; i < 50; i++) {
+      clock += 700;
+      expect(service.isRepeat('cam01', vmd)).toBe(true);
+      expect(await service.handleEvent('cam01', vmd)).toBe('cooldown');
+    }
+    expect(videoLines().length).toBe(before); // 50 повторов — ни одной строки
+    expect(service.isRepeat('cam01', { type: 'shelteralarm', state: 'active' })).toBe(false); // саботаж не глушится
+    expect(service.getStats()).toMatchObject({ cooldown: 51, events: 52, started: 1 });
+    // Пауза кончилась: новое событие запускает оповещение, перед ним — итог
+    clock += 60000;
+    expect(service.isRepeat('cam01', vmd)).toBe(false);
+    expect(await service.handleEvent('cam01', vmd)).toBe('started');
+    await service.whenIdle();
+    const text = videoLines().join('\n');
+    expect(text).toMatch(/#2: пауза камеры: осталось \d+ с/);
+    expect(text).toMatch(/#2: дальнейшие повторные события в эту паузу в журнал не пишутся/);
+    expect(text).toMatch(/cam01: пропущено 50 повторных событий за паузу\n.*cam01#3: событие VMD/);
+    expect(text).not.toMatch(/cam01#[4-9]/);
+  });
+
+  test('повторы в паузе: итог пишется и без нового события (таймер конца паузы)', async () => {
+    process.env.LOG_LEVEL = 'dev_video';
+    logger.initLogging();
+    const { service } = setup({ cooldownSec: 1 });
+    const vmd = { type: 'VMD', state: 'active' };
+    await service.handleEvent('cam01', vmd);
+    await service.whenIdle();
+    await service.handleEvent('cam01', vmd);
+    await service.handleEvent('cam01', vmd);
+    await service.handleEvent('cam01', vmd);
+    expect(videoLines().join('\n')).not.toMatch(/пропущено/);
+    await new Promise((r) => setTimeout(r, 2500)); // таймер — через 1 с после первого повтора; запас на нагрузку
+    expect(videoLines().join('\n')).toMatch(/cam01: пропущено 2 повторных событий за паузу/);
   });
 
   test('ffmpeg с ошибкой: клип не сохраняется, в логе код и причина без пароля', async () => {
@@ -245,6 +295,59 @@ describe('motionClipService', () => {
     const at = args.indexOf('-rtsp_transport');
     expect(args.slice(at - expected.length, at)).toEqual(expected);
     expect(args.includes('-stimeout') || args.includes('-timeout')).toBe(expected.length > 0);
+  });
+
+  test('CLIP_INPUT_ARGS — перед -i, только для клипов; таймаут в них не дублируется', async () => {
+    expect(loadClipConfig({ CLIP_INPUT_ARGS: ' -use_wallclock_as_timestamps 1 ' }).inputArgs).toBe('-use_wallclock_as_timestamps 1');
+    expect(loadClipConfig({}).inputArgs).toBe('');
+    const { service, calls } = setup({ major: 6, inputArgs: '-fflags +genpts' });
+    await service.handleEvent('cam01', { type: 'VMD', state: 'active' });
+    await service.whenIdle();
+    const args = calls[0].args;
+    const i = args.indexOf('-i');
+    expect(args.slice(args.indexOf('-fflags'), args.indexOf('-fflags') + 2)).toEqual(['-fflags', '+genpts']);
+    expect(args.indexOf('-fflags')).toBeLessThan(i);
+    expect(args).toContain('-timeout');
+    const t = setup({ major: 6, inputArgs: '-timeout 3000000' });
+    await t.service.handleEvent('cam01', { type: 'VMD', state: 'active' });
+    await t.service.whenIdle();
+    expect(t.calls[0].args.filter((a) => a === '-timeout')).toHaveLength(1);
+  });
+
+  test('длительность клипа: строка dev_video; расхождение > 30 % — предупреждение info', async () => {
+    process.env.LOG_LEVEL = 'info,dev_video';
+    logger.initLogging();
+    const probe = jest.fn(async () => 1.5); // CLIP_SECONDS=3 в setup
+    const { service, tg } = setup({ probe });
+    await service.handleEvent('cam01', { type: 'VMD', state: 'active' });
+    await service.whenIdle();
+    expect(probe).toHaveBeenCalledWith('ffprobe', expect.stringMatching(/cam01-.*\.mp4$/));
+    const all = out.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(all).toMatch(/cam01#1: длительность 1\.5 с из CLIP_SECONDS=3/);
+    expect(all).toMatch(/^.*cam01: клип 1\.5 с вместо 3 с — проверьте часы камеры.*CLIP_INPUT_ARGS/m);
+    expect(all).not.toMatch(/\[VIDEO\].*клип 1\.5 с вместо/);
+    expect(tg.sendVideoToUsers).toHaveBeenCalledTimes(1); // отправке не мешает
+  });
+
+  test('длительность в пределах 30 % — без предупреждения; ffprobe недоступен — клип всё равно уходит', async () => {
+    process.env.LOG_LEVEL = 'info,dev_video';
+    logger.initLogging();
+    const ok = setup({ probe: async () => 2.4 });
+    await ok.service.handleEvent('cam01', { type: 'VMD', state: 'active' });
+    await ok.service.whenIdle();
+    expect(out.mock.calls.some((c) => /вместо/.test(String(c[0])))).toBe(false);
+    const bad = setup({ probe: async () => { throw new Error('ffprobe не найден'); } });
+    await bad.service.handleEvent('cam01', { type: 'VMD', state: 'active' });
+    await bad.service.whenIdle();
+    expect(videoLines().join('\n')).toMatch(/cam01#1: длительность клипа не определена: ffprobe не найден/);
+    expect(bad.tg.sendVideoToUsers).toHaveBeenCalledTimes(1);
+  });
+
+  test('ffprobePath — рядом с ffmpeg', () => {
+    expect(ffprobePath('ffmpeg')).toBe('ffprobe');
+    expect(ffprobePath('/usr/bin/ffmpeg')).toBe('/usr/bin/ffprobe');
+    expect(ffprobePath('/opt/ff/ffmpeg.exe')).toBe('/opt/ff/ffprobe.exe');
+    expect(ffprobePath('./bin/ffmpeg')).toBe('bin/ffprobe');
   });
 
   test('таймаут в FFMPEG_EXTRA_ARGS не дублируется', async () => {
@@ -351,6 +454,96 @@ describe('POST /camera-events', () => {
     expect(service.handleEvent).toHaveBeenCalledWith('cam01', { type: 'VMD', state: 'active' });
     const bad = await fetch(`${base}/wrong/cam01`, { method: 'POST', body: 'x' });
     expect(bad.status).toBe(404);
+  });
+});
+
+describe('/camera-events: нераспознанные запросы и неверный токен в журнале', () => {
+  let server;
+  let base;
+  let clock;
+  let errs;
+  const saved = process.env.LOG_LEVEL;
+  const service = { checkToken: (t) => t === 'tok', handleEvent: jest.fn(async () => 'started'), getStats: () => ({ enabled: true }) };
+
+  beforeAll(async () => {
+    const app = express();
+    app.use('/camera-events', createCameraEventsRouter(service, { now: () => clock }));
+    server = http.createServer(app);
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${server.address().port}/camera-events`;
+  });
+  afterAll(() => new Promise((r) => server.close(r)));
+  beforeEach(() => {
+    clock = (clock || 0) + 600000; // каждый тест — через 10 минут после прошлого: ограничение частоты не мешает
+    process.env.LOG_LEVEL = 'info'; // ошибки видны без dev_video
+    logger.initLogging();
+    errs = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    process.env.LOG_LEVEL = saved;
+    logger.initLogging();
+    jest.restoreAllMocks();
+  });
+
+  const lines = () => errs.mock.calls.map((c) => String(c[0]));
+
+  test('GET: 404 и строка уровня error, токен скрыт', async () => {
+    const r = await fetch(`${base}/tok/cam01`);
+    expect(r.status).toBe(404);
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toMatch(/^\[ERROR\] .*не распознан запрос камеры: GET \/camera-events\/\*\*\*\/cam01 от .*ожидается POST \/camera-events\/<токен>\/<камера>/);
+    expect(lines()[0]).not.toContain('tok/');
+  });
+
+  test('лишний сегмент и пустая камера: 404 и строка; вторая в течение минуты не пишется', async () => {
+    const r1 = await fetch(`${base}/tok/cam01/extra`, { method: 'POST', body: 'x' });
+    expect(r1.status).toBe(404);
+    const r2 = await fetch(`${base}/tok/`, { method: 'POST', body: 'x' });
+    expect(r2.status).toBe(404);
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain('POST /camera-events/***/cam01/extra');
+    clock += 61000;
+    await fetch(`${base}/tok/cam01/extra`, { method: 'POST', body: 'x' });
+    expect(lines()).toHaveLength(2);
+    expect(service.handleEvent).not.toHaveBeenCalled();
+  });
+
+  test('неверный токен: 404 и строка уровня error с подсказкой, повтор за минуту не пишется', async () => {
+    const r = await fetch(`${base}/wrong-secret/cam01`, { method: 'POST', body: 'x' });
+    expect(r.status).toBe(404);
+    await fetch(`${base}/wrong-secret/cam01`, { method: 'POST', body: 'x' });
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toMatch(/^\[ERROR\] .*неверным токеном .*камера «cam01».*CAMERA_EVENT_TOKEN/);
+    expect(lines()[0]).not.toContain('wrong-secret');
+  });
+
+  test('повтор в паузе: «получено событие» не пишется, событие уходит в счётчик', async () => {
+    process.env.LOG_LEVEL = 'info,dev_video';
+    logger.initLogging();
+    const out = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const app = express();
+    const svc = { checkToken: () => true, isRepeat: () => true, handleEvent: jest.fn(async () => 'cooldown') };
+    app.use('/camera-events', createCameraEventsRouter(svc));
+    const srv = http.createServer(app);
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    try {
+      const r = await fetch(`http://127.0.0.1:${srv.address().port}/camera-events/tok/cam01`, {
+        method: 'POST', body: '<eventType>VMD</eventType><eventState>active</eventState>',
+      });
+      expect(r.status).toBe(200);
+      await new Promise((res) => setTimeout(res, 20));
+      expect(svc.handleEvent).toHaveBeenCalledWith('cam01', { type: 'VMD', state: 'active' });
+      expect(out.mock.calls.some((c) => String(c[0]).includes('получено событие'))).toBe(false);
+    } finally {
+      await new Promise((res) => srv.close(res));
+    }
+  });
+
+  test('maskEventUrl: первый сегмент скрыт всегда', () => {
+    expect(maskEventUrl('/camera-events/abc123/cam01?x=1')).toBe('/camera-events/***/cam01?x=1');
+    expect(maskEventUrl('/camera-events/abc123')).toBe('/camera-events/***');
+    expect(maskEventUrl('/camera-events')).toBe('/camera-events');
+    expect(maskEventUrl('/abc/cam01')).toBe('/***/cam01');
   });
 });
 

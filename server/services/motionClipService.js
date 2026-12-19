@@ -38,6 +38,12 @@
 //                                 Опция ffmpeg выбирается по версии: 4.x — -stimeout, 5+ — -timeout
 //   CLIP_UPLOAD_MIN_KBIT        — худшая ожидаемая скорость отдачи в интернет, кбит/с (по умолчанию 500): от неё и
 //                                 размера клипа считается предел загрузки в Telegram — 120 с + размер / скорость
+//   CLIP_INPUT_ARGS             — доп. опции ffmpeg перед -i только для клипов (не для просмотра), например
+//                                 «-use_wallclock_as_timestamps 1» или «-fflags +genpts», если клип короче CLIP_SECONDS
+//                                 (скачки меток времени RTSP при -c:v copy; часто — часы камеры на 1970 году)
+//
+// После записи фактическая длина клипа читается ffprobe (рядом с FFMPEG_PATH): строка dev_video
+// «длительность N с из CLIP_SECONDS»; короче или длиннее больше чем на 30 % — предупреждение уровня info.
 //
 // Клип сначала сохраняется на диск (CLIP_KEEP_DIR), затем отправляется прямо из файла — в память целиком не читается.
 // Камера не отдала видео (RTSP недоступен, завис, пустой файл) — подписчикам уходит текстовое оповещение
@@ -98,6 +104,7 @@ function loadClipConfig(env = process.env) {
     keepSweepMin: int(env.CLIP_KEEP_SWEEP_MIN, 60, 1),
     rtspTimeoutSec: int(env.CLIP_RTSP_TIMEOUT_SEC, 10, 0, 120),
     uploadMinKbit: int(env.CLIP_UPLOAD_MIN_KBIT, 500, 64),
+    inputArgs: String(env.CLIP_INPUT_ARGS || '').trim(),
     maxMb: TELEGRAM_LIMIT_MB,
   };
 }
@@ -143,6 +150,28 @@ function defaultFfmpegVersion(bin) {
     execFile(bin, ['-hide_banner', '-version'], { timeout: 10000 }, (e, stdout) => resolve(e ? null : parseFfmpegMajor(stdout)));
   });
 }
+
+// ffprobe ищется рядом с ffmpeg: /usr/bin/ffmpeg → /usr/bin/ffprobe, ffmpeg → ffprobe (из PATH)
+function ffprobePath(ffmpegBin) {
+  const bin = String(ffmpegBin || 'ffmpeg');
+  const dir = path.dirname(bin);
+  const name = path.basename(bin).replace(/ffmpeg/i, 'ffprobe');
+  return dir === '.' && !bin.startsWith('.') ? name : path.join(dir, name);
+}
+
+// Длительность файла, с; не удалось — ошибка с причиной
+function defaultProbeDuration(bin, file) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], { timeout: 10000 },
+      (e, stdout, stderr) => {
+        if (e) return reject(new Error(e.code === 'ENOENT' ? `${bin} не найден` : String(stderr || e.message).trim().slice(0, 200)));
+        const n = parseFloat(stdout);
+        return Number.isFinite(n) ? resolve(n) : reject(new Error(`непонятный ответ «${String(stdout).trim().slice(0, 50)}»`));
+      });
+  });
+}
+
+const CLIP_LENGTH_TOLERANCE = 0.3; // расхождение длины клипа с CLIP_SECONDS, после которого — предупреждение
 
 // Объекты (dID) камеры. '*' — все объекты, у которых есть пользователи с доступом к камере
 async function defaultGetDIDs(camera) {
@@ -199,6 +228,7 @@ function createMotionClipService({
   notifyWeb = defaultNotifyWeb,
   getFrame = defaultGetFrame,
   ffmpegVersion = defaultFfmpegVersion,
+  probeDuration = defaultProbeDuration,
   openFile = (file) => fs.openAsBlob(file, { type: 'video/mp4' }),
   now = Date.now,
 } = {}) {
@@ -211,11 +241,14 @@ function createMotionClipService({
   let sweepTimer = null;
   let seq = 0;                   // номер события для строк [VIDEO]
   const versions = new Map();    // путь ffmpeg -> Promise<старший номер версии | null>
+  // Камера повторяет событие раз в 0,5–1 с, пока есть движение. В паузу камеры в журнал идёт только первое
+  // повторное событие; остальные считаются и выводятся одной строкой, когда пауза кончилась или запустилось новое.
+  const quiet = new Map();       // cameraId -> { skipped, timer }
   const stats = {
     clipsKept: 0, clipsExpired: 0,
     events: 0, ignored: 0, started: 0, clipsSent: 0, clipsFailed: 0,
     tamperAlerts: 0, tamperSent: 0, noVideoAlerts: 0, lastEventAt: null,
-    switchedOff: 0, textSent: 0, webSent: 0, photosSent: 0,
+    switchedOff: 0, textSent: 0, webSent: 0, photosSent: 0, cooldown: 0,
   };
 
   function init(overrideConfig) {
@@ -277,7 +310,8 @@ function createMotionClipService({
       args.push('-re', '-f', 'lavfi', '-i', `testsrc2=size=${t.size || '1280x720'}:rate=${t.rate || 10}`);
     } else {
       if (video.ffmpegExtraArgs) args.push(...video.ffmpegExtraArgs.split(/\s+/).filter(Boolean));
-      args.push(...rtspTimeoutArgs(major, video.ffmpegExtraArgs));
+      if (config.inputArgs) args.push(...config.inputArgs.split(/\s+/).filter(Boolean));
+      args.push(...rtspTimeoutArgs(major, `${video.ffmpegExtraArgs || ''} ${config.inputArgs || ''}`));
       args.push('-rtsp_transport', 'tcp', '-i', camera.source);
     }
     args.push('-t', String(config.seconds), '-map', '0:v:0', '-an');
@@ -338,6 +372,29 @@ function createMotionClipService({
         reject(new Error(`ffmpeg code=${code} signal=${signal || 'none'}: ${maskUrl(errText).trim()}`));
       });
     });
+  }
+
+  // Фактическая длина клипа: при -c:v copy скачки меток времени RTSP (часы камеры на 1970 году, первый кадр
+  // не ключевой) дают клип короче CLIP_SECONDS, хотя ffmpeg писал всё время. Только журнал — отправке не мешает.
+  let probeMissing = false;
+  async function checkLength(camera, file, id) {
+    const bin = ffprobePath(loadVideo().ffmpegPath || 'ffmpeg');
+    let sec;
+    try {
+      sec = await probeDuration(bin, file);
+    } catch (e) {
+      if (!probeMissing) vlog(id, `длительность клипа не определена: ${e.message}`);
+      probeMissing = /не найден/.test(e.message);
+      return null;
+    }
+    vlog(id, `длительность ${sec.toFixed(1)} с из CLIP_SECONDS=${config.seconds}`);
+    if (Math.abs(sec - config.seconds) > config.seconds * CLIP_LENGTH_TOLERANCE) {
+      logger.logInfoMessage(
+        `${TAG} - ${camera.id}: клип ${sec.toFixed(1)} с вместо ${config.seconds} с — проверьте часы камеры (NTP) ` +
+        'и попробуйте CLIP_INPUT_ARGS="-use_wallclock_as_timestamps 1" или "-fflags +genpts" (docs/camera-setup.md)'
+      );
+    }
+    return sec;
   }
 
   // ── Отправка клипа ──────────────────────────────────────────────────
@@ -512,6 +569,7 @@ function createMotionClipService({
         e.noVideo = true;
         throw e;
       }
+      await checkLength(camera, file, id);
 
       let clip = file;
       if (config.keepDir) {
@@ -697,13 +755,65 @@ function createMotionClipService({
     return job;
   }
 
+  // ── Повторные события в паузе ───────────────────────────────────────
+  const cameraCooling = (cameraId) => busy.has(cameraId) ||
+    now() - (lastStart.get(cameraId) ?? -Infinity) < config.cooldownSec * 1000;
+
+  // Повтор движения в паузе, о которой в журнале уже есть строка: такое событие только считается
+  function isRepeat(cameraId, event = {}) {
+    if (!config?.token || !quiet.has(String(cameraId))) return false;
+    if (event.state && String(event.state).toLowerCase() !== 'active') return false;
+    const type = String(event.type || '').toLowerCase();
+    if (config.tamperTypes.includes(type)) return false;
+    if (!(config.eventTypes.includes('*') || config.eventTypes.includes(type))) return false;
+    return cameraCooling(String(cameraId));
+  }
+
+  function flushQuiet(cameraId) {
+    const q = quiet.get(cameraId);
+    if (!q) return;
+    clearTimeout(q.timer);
+    quiet.delete(cameraId);
+    if (q.skipped) vlog(cameraId.slice(0, 32), `пропущено ${q.skipped} повторных событий за паузу`);
+  }
+
+  // Пауза кончилась, а новых событий нет — итоговая строка всё равно появится
+  function scheduleFlush(cameraId) {
+    const q = quiet.get(cameraId);
+    if (!q) return;
+    const left = config.cooldownSec * 1000 - (now() - (lastStart.get(cameraId) ?? -Infinity));
+    q.timer = setTimeout(() => {
+      if (cameraCooling(cameraId)) scheduleFlush(cameraId); // клип ещё пишется или отправляется
+      else flushQuiet(cameraId);
+    }, Math.max(left, 1000));
+    q.timer.unref?.();
+  }
+
   // ── Событие камеры ──────────────────────────────────────────────────
   // Возвращает причину: 'started' | 'tamper' | 'off' | 'disabled' | 'inactive' | 'ignored' | 'unknown-camera' | 'cooldown' | 'busy'
   async function handleEvent(cameraId, event = {}) {
     if (!config?.token) return 'disabled';
-    const id = `${String(cameraId).slice(0, 32)}#${++seq}`;
+    const key = String(cameraId);
+    if (isRepeat(key, event)) {
+      stats.events++;
+      stats.cooldown++;
+      stats.lastEventAt = now();
+      quiet.get(key).skipped++;
+      return 'cooldown';
+    }
+    if (quiet.has(key) && !cameraCooling(key)) flushQuiet(key); // пауза кончилась — итог до строк нового события
+    const id = `${key.slice(0, 32)}#${++seq}`;
     const result = await decide(cameraId, event, id);
     vlog(id, `решение: ${result}${REASONS[result] ? ` — ${REASONS[result]}` : ''}`);
+    if (result === 'cooldown') {
+      stats.cooldown++;
+      const isTamper = config.tamperTypes.includes(String(event.type || '').toLowerCase());
+      if (!isTamper && !quiet.has(key)) {
+        quiet.set(key, { skipped: 0, timer: null });
+        scheduleFlush(key);
+        vlog(id, 'дальнейшие повторные события в эту паузу в журнал не пишутся — в конце будет итог');
+      }
+    }
     return result;
   }
 
@@ -774,6 +884,7 @@ function createMotionClipService({
       vlog(id, `достигнут CLIP_MAX_PARALLEL (${config.maxParallel}) — без видео`);
     }
 
+    flushQuiet(camera.id); // итог прошлой паузы — до строк нового запуска
     busy.add(camera.id);
     lastStart.set(camera.id, t);
     stats.started++;
@@ -786,6 +897,7 @@ function createMotionClipService({
   async function stop() {
     clearInterval(sweepTimer);
     sweepTimer = null;
+    for (const cameraId of [...quiet.keys()]) flushQuiet(cameraId);
     for (const child of running) {
       try { child.kill('SIGTERM'); } catch { /* уже завершён */ }
     }
@@ -794,7 +906,7 @@ function createMotionClipService({
 
   const getStats = () => ({ enabled: Boolean(config?.token), active: [...busy], ...stats });
 
-  return { init, stop, checkToken, handleEvent, whenIdle, getStats, buildArgs, sweepKept };
+  return { init, stop, checkToken, handleEvent, isRepeat, whenIdle, getStats, buildArgs, sweepKept };
 }
 
 // Тело события читаем сами: камера может прислать multipart с большими картинками,
@@ -816,18 +928,60 @@ function readHead(req, max = HEAD_BYTES) {
   });
 }
 
+// Токен в URL в журнал не попадает: первый сегмент пути после /camera-events — всегда «***»
+function maskEventUrl(url) {
+  const s = String(url || '').slice(0, 300);
+  const base = s.startsWith('/camera-events') ? '/camera-events' : '';
+  return base + s.slice(base.length).replace(/^\/[^/?#]+/, '/***');
+}
+
+// Ошибки настройки камеры (неверный токен, не тот путь или метод) пишутся уровнем error, чтобы их было видно
+// без dev_video, но не чаще раза в минуту на IP и вид ошибки — чужой сканер журнал не забьёт.
+const REJECT_LOG_MS = 60000;
+const REJECT_LOG_MAX_KEYS = 1000;
+
+function createRejectLog(now) {
+  const last = new Map(); // «вид|ip» -> время последней строки
+  return (kind, ip, text) => {
+    const t = now();
+    const key = `${kind}|${ip}`;
+    if (t - (last.get(key) ?? -Infinity) < REJECT_LOG_MS) return false;
+    if (last.size >= REJECT_LOG_MAX_KEYS) {
+      for (const [k, v] of last) if (t - v >= REJECT_LOG_MS) last.delete(k);
+      if (last.size >= REJECT_LOG_MAX_KEYS) last.clear();
+    }
+    last.set(key, t);
+    logger.logErrorMessage(`${TAG} - ${text} (следующая такая строка с этого адреса — не раньше чем через минуту)`);
+    return true;
+  };
+}
+
 // POST /camera-events/:token/:cameraId. Подключать ДО express.json(): тело читает сам маршрут.
-function createCameraEventsRouter(service) {
+// Всё остальное под /camera-events (другой метод, лишний или пустой сегмент) — 404 и строка в журнале.
+function createCameraEventsRouter(service, { now = Date.now } = {}) {
   const router = express.Router();
+  const rejectLog = createRejectLog(now);
+  const enabled = () => (typeof service.getStats === 'function' ? service.getStats().enabled !== false : true);
+
   router.post('/:token/:cameraId', async (req, res) => {
     if (!service.checkToken(req.params.token)) {
       req.resume();
-      logger.logVideoMessage(`${TAG} - отклонён запрос с неверным токеном от ${req.ip} (камера «${String(req.params.cameraId).slice(0, 32)}»)`);
+      const cam = String(req.params.cameraId).slice(0, 32);
+      if (enabled()) {
+        rejectLog('token', req.ip, `отклонено событие с неверным токеном от ${req.ip} (камера «${cam}») — ` +
+          'токен в URL сервера тревог камеры не совпадает с CAMERA_EVENT_TOKEN');
+      } else {
+        rejectLog('disabled', req.ip, `событие от ${req.ip} (камера «${cam}») отклонено: CAMERA_EVENT_TOKEN не задан, приём событий выключен`);
+      }
       return res.sendStatus(404);
     }
     const head = await readHead(req);
     res.sendStatus(200); // камера не ждёт запись клипа
     const event = parseCameraEvent(head);
+    if (service.isRepeat?.(req.params.cameraId, event)) { // повтор в паузе: только счётчик, без строк
+      service.handleEvent(req.params.cameraId, event).catch((e) => logger.logErrorMessage(`${TAG} - handleEvent: ${e.message}`));
+      return;
+    }
     logger.logVideoMessage(
       `${TAG} - получено событие: камера «${String(req.params.cameraId).slice(0, 32)}» от ${req.ip}, ` +
       `${req.headers['content-type'] || 'без content-type'}, ${req.headers['content-length'] ?? head.length} байт → ` +
@@ -839,6 +993,13 @@ function createCameraEventsRouter(service) {
     service.handleEvent(req.params.cameraId, event)
       .catch((e) => logger.logErrorMessage(`${TAG} - handleEvent: ${e.message}`));
   });
+
+  router.use((req, res) => {
+    req.resume();
+    rejectLog('route', req.ip, `не распознан запрос камеры: ${req.method} ${maskEventUrl(req.originalUrl)} от ${req.ip} — ` +
+      'ожидается POST /camera-events/<токен>/<камера>');
+    res.sendStatus(404);
+  });
   return router;
 }
 
@@ -848,7 +1009,9 @@ module.exports = defaultService;
 module.exports.router = () => createCameraEventsRouter(defaultService);
 module.exports.createMotionClipService = createMotionClipService;
 module.exports.createCameraEventsRouter = createCameraEventsRouter;
+module.exports.maskEventUrl = maskEventUrl;
 module.exports.parseCameraEvent = parseCameraEvent;
 module.exports.loadClipConfig = loadClipConfig;
 module.exports.parseFfmpegMajor = parseFfmpegMajor;
+module.exports.ffprobePath = ffprobePath;
 module.exports.uploadTimeoutMs = uploadTimeoutMs;

@@ -82,6 +82,7 @@ CLIP_TRANSCODE=false             # true, если камера отдаёт H.26
 CLIP_TMP_DIR=./tmp/motion-clips  # не совпадает с VIDEO_TMP_DIR
 CLIP_RTSP_TIMEOUT_SEC=10         # камера молчит N с — вместо клипа текст «видео получить не удалось»
 CLIP_UPLOAD_MIN_KBIT=500         # худшая скорость отдачи, кбит/с; предел загрузки в Telegram = 120 с + размер / скорость
+CLIP_INPUT_ARGS=                 # только если клип короче CLIP_SECONDS: -use_wallclock_as_timestamps 1 или -fflags +genpts
 ```
 
 После правки `.env` перезапустите сервер.
