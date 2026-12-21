@@ -1,7 +1,7 @@
 {
   "name": "nred-flows",
   "version": "0.0.1",
-  "appVersion": "0.0.3.8",
+  "appVersion": "0.0.4.0",
   "private": true,
   "description": "Базовые потоки Node-RED: инициализация устройств, опрос MQTT и команды, коммуникации с сервером",
   "scripts": {
