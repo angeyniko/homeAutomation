@@ -80,6 +80,8 @@ Vue post/scenarios ─▶ scenarioService.applyChange ─▶ <dID>_scenarios.jso
   оповещений. Изменённые сценарии начинают заново, неизменённые сохраняют состояние.
 - **Приоритет.** Точку, в которую записал сценарий, держит он, пока его состояние не сменилось;
   сценарий младшего приоритета в неё не пишет. Отпустил — младший сразу применяет своё состояние.
+  Приоритеты общие с регуляторами (docs/regulators.md, по умолчанию 60): сценарий «Защита» с приоритетом 90
+  блокирует регулятор, а регулятор — сценарии ниже 60.
 - **Ручное управление.** Команда из приложения или Telegram в точку сценария отключает сценарий
   для этой точки на `manualOverrideSec`; потом сценарий применяет своё текущее состояние.
 - **Частота.** Не больше `maxCommandsPerMin` команд в одну точку за минуту; лишние пропускаются,
@@ -179,7 +181,7 @@ Vue post/scenarios ─▶ scenarioService.applyChange ─▶ <dID>_scenarios.jso
 | сервер → автор | `error/scenariosError` | `{ message, code, action }` | |
 | сервер → Node-RED | `post/scenarios` | `AUTOMATION_ENGINE=server`: `{ settings, scenarios: {}, engine: "server" }` — при подключении (`init_ws`) и после каждой правки; `nodered`: весь файл (3.1) | |
 | Vue → сервер | `get/scenariosState` | `{}` | **2** |
-| сервер → Vue | `response/scenariosState` | `{ engine, running, startedAt, scenarios: [{ id, title, enabled, mode, priority, active, since, pending }], invalid: { id: [ошибки] }, claims: { точка: захват }, log: [{ t, id, ev, text }] }` — последние 50 записей журнала | |
+| сервер → Vue | `response/scenariosState` | `{ engine, running, startedAt, scenarios: [{ id, title, enabled, mode, priority, active, since, pending }], invalid: { id: [ошибки] }, claims: { точка: захват }, log: [{ t, id, ev, text }] }` — последние 50 записей журнала; там же регуляторы: `regulators`, `regulatorsInvalid`, `season` (docs/regulators.md, раздел 4) | |
 
 | `action` | `configData` |
 |---|---|

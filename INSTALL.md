@@ -629,7 +629,8 @@ overlayroot — на диске `/serve`), файл создаётся при п
 `ir_codes.json` рядом с `devices.json`, id передатчика в `devices.json` должен совпадать. Остальные коды —
 «Устройства» → «ИК-коды». Новая настройка
 `devices.json`: `defaults.safeAfterSec` (по умолчанию 300) и `safe` у точек. Описание —
-[nodeRed/README.md, разделы 3.3–3.4](nodeRed/README.md).
+[nodeRed/README.md, разделы 3.3–3.4](nodeRed/README.md); подключение передатчика и обучение кодов по шагам —
+[nodeRed/SETUP.md, Шаг 9а](nodeRed/SETUP.md).
 
 ---
 

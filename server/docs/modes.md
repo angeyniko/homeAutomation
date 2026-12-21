@@ -27,7 +27,10 @@
 | Где | Файл | Кто пишет |
 |---|---|---|
 | сервер | `<DATA_DIR>/<dID>_modes.json` — `{ active, changedAt, changedBy, source, history }` (журнал — 50 последних изменений) | `modeStore` |
-| Node-RED | `modes.json` рядом с `devices.json` (или `NR_MODES_FILE`) — `{ active, changedAt, changedBy }` | движок сценариев, по `post/modes` |
+| Node-RED | `modes.json` рядом с `devices.json` (или `NR_MODES_FILE`) — `{ active, changedAt, changedBy }` | движок сценариев Node-RED, по `post/modes` (нужен только при `AUTOMATION_ENGINE=nodered`) |
+
+Сценарии и регуляторы выполняет сервер (`automationService`): режимы он берёт из `modeStore` сразу при
+изменении. Регуляторы используют режимы как смещения уставки («Эко −1», «Охрана −5» — docs/regulators.md).
 
 Node-RED получает режимы при каждом подключении к серверу (`init_ws`) и при каждом изменении. Без сервера
 он работает по своей копии: при старте читает `modes.json` (кнопка «Старт / перечитать файлы» на вкладке
