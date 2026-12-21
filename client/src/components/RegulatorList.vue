@@ -72,6 +72,14 @@
       >{{ state(reg).line }}</p>
       <p v-if="errorsOf(reg.id)" class="notification-error" data-test="invalid">Не работает: {{ errorsOf(reg.id).join('; ') }}</p>
       <p v-for="(line, i) in describe(reg)" :key="i" class="scenario-card-line">{{ line }}</p>
+      <!-- График работы (статистика, если включена на сервере): не записывается — сначала включить запись -->
+      <button
+        v-if="statEnabled"
+        type="button"
+        class="notification-add"
+        :data-test="`chart-${reg.id}`"
+        @click.stop="openChart(reg)"
+      >{{ regulatorOn(reg.id) ? '📈 График' : '📈 Записывать работу и показать график' }}</button>
     </div>
 
     <!-- Сезон и периоды суток -->
@@ -145,6 +153,7 @@ import { mapGetters } from 'vuex';
 import DurationInput from './DurationInput.vue';
 import ScenarioPointSelect from './ScenarioPointSelect.vue';
 import { pointOptions, refOf } from '@/utils/scenarioModel';
+import { regulatorKeys } from '@/utils/statisticsModel';
 import {
   TEMPLATES, SEASONS, SEASON_AUTO, SEASON_TEXT, sensorsOf, describeRegulator, describeState,
 } from '@/utils/regulatorModel';
@@ -177,6 +186,7 @@ export default {
     ...mapGetters('config', ['getConfig']),
     ...mapGetters('sortParams', ['getSensorTitle', 'getUnit']),
     ...mapGetters('regulators', ['loaded', 'list', 'settings', 'stateOf', 'errorsOf', 'runtime']),
+    ...mapGetters('statistics', { statEnabled: 'enabled', regulatorOn: 'regulatorOn' }),
 
     canEdit() {
       return (this.level || 0) >= EDIT_LEVEL;
@@ -202,6 +212,7 @@ export default {
 
   created() {
     this.$store.dispatch('regulators/request').catch((e) => logger.warn('[RegulatorList] запрос регуляторов:', e.message));
+    if (this.statEnabled) this.$store.dispatch('statistics/request').catch((e) => logger.warn('[RegulatorList] статистика:', e.message));
     this.poll();
     this.timer = setInterval(this.poll, POLL_MS);
   },
@@ -233,6 +244,17 @@ export default {
     },
     open(id) {
       if (this.canEdit) this.$router.push(`/regulators/${encodeURIComponent(id)}`);
+    },
+    async openChart(reg) {
+      if (!this.regulatorOn(reg.id)) {
+        try {
+          await this.$store.dispatch('statistics/save', { action: 'regulator', configData: { id: reg.id, enabled: true } });
+        } catch (e) {
+          this.$store.dispatch('popup/show', { message: e.message, type: 'error', duration: 4000 });
+          return;
+        }
+      }
+      this.$router.push({ path: '/statistics', query: { series: regulatorKeys(reg.id).join(',') } });
     },
     create(key) {
       this.$router.push({ path: '/regulators/new', query: { template: key } });

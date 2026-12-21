@@ -23,6 +23,7 @@ const path = require('path');
 const logger = require('./logger.js');
 logger.initLogging();
 const nc = require('./notifyConfig.js');
+const { features } = require('./features.js');
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LEN = 8;
@@ -36,6 +37,7 @@ const COMMANDS = [
   { command: 'alarm', description: 'Уведомления' },
   { command: 'mode', description: 'Режимы работы' },
   { command: 'photo', description: 'Кадры камер' },
+  ...(features.statistics ? [{ command: 'chart', description: 'Графики' }] : []),
   { command: 'object', description: 'Выбрать объект' },
   { command: 'help', description: 'Справка' },
 ];
@@ -55,6 +57,7 @@ const HELP_TEXT = [
   '/alarm — уведомления: /alarm активные · /alarm все',
   '/mode — режимы работы (Все дома, Охрана, Эко, Норма): кнопками или /mode охрана вкл',
   '/photo — кадры камер: /photo все · /photo ворота',
+  ...(features.statistics ? ['/chart — график за сутки: кнопками или /chart спальня температура неделя'] : []),
   '/object — выбрать объект, если чат подключён к нескольким',
   '',
   '/status — подключённые учётные записи',
@@ -760,10 +763,45 @@ function botUi(bot) {
       }),
     photo: (chatId, jpeg, caption) => bot.sendPhoto(chatId, jpeg, { caption: escapeHtml(caption) })
       .catch((e) => { logger.logErrorMessage(`[telegramService] - photo(${chatId}): ${e.message}`); return null; }),
+    // График статистики (PNG) с кнопками периодов; reply_markup в multipart — строкой JSON
+    chart: (chatId, png, caption, keyboard) => bot.sendPhoto(chatId, png, {
+      caption: escapeHtml(caption), filename: 'chart.png', mime: 'image/png',
+      ...(keyboard ? { reply_markup: JSON.stringify(keyboard) } : {}),
+    }).catch((e) => { logger.logErrorMessage(`[telegramService] - chart(${chatId}): ${e.message}`); return null; }),
     // photos = [{ jpeg, caption (HTML) }] — до 10 кадров одним альбомом
     album: (chatId, photos) => (photos.length ? bot.sendMediaGroup(chatId, photos) : Promise.resolve(null))
       .catch((e) => { logger.logErrorMessage(`[telegramService] - album(${chatId}): ${e.message}`); return null; }),
     answer: (id, text) => bot.answerCallbackQuery(id, text).catch(() => null),
+  };
+}
+
+// Графики статистики для бота (/chart): что записывается по комнатам и PNG за период
+function statisticsCharts() {
+  const stats = () => require('./statisticsService.js').get();
+  const ov = require('./objectView.js');
+  return {
+    async rooms(dID) {
+      const { config } = await stats().getConfig(dID);
+      const map = new Map();
+      const add = (room, entry) => {
+        if (!map.has(room)) map.set(room, []);
+        map.get(room).push(entry);
+      };
+      for (const [key, p] of Object.entries(config.params)) {
+        if (p.enabled) add(p.room, { key, title: p.title || ov.paramTitle(p.item) });
+      }
+      const auto = require('./automationService.js').get();
+      const regs = auto.has(dID) ? auto.snapshot(dID, { logLimit: 1 }).regulators || [] : [];
+      for (const r of regs) {
+        if (!config.regulators[r.id]?.enabled || !r.room) continue;
+        for (const what of ['measured', 'setpoint', 'demand']) add(r.room, { key: `reg|${r.id}|${what}`, title: `${r.title} ${what}` });
+      }
+      return map;
+    },
+    async render(dID, { keys, period, title }) {
+      const data = await stats().query(dID, { series: keys, period, events: true, points: 600 });
+      return require('./statisticsChart.js').renderPng({ title, from: data.from, to: data.to, series: data.series, events: data.events });
+    },
   };
 }
 
@@ -801,6 +839,7 @@ function init({ forward, executeCommand } = {}) {
         return auto.has(dID) ? auto.snapshot(dID).regulators || [] : [];
       },
     },
+    charts: features.statistics ? statisticsCharts() : null,
   });
   // Видимость меню изменилась в приложении — меню объекта строится заново; свои названия — тоже
   require('./telegramMenuService.js').get().onChange((dID) => commands.invalidate(dID));

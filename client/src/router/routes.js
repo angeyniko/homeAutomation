@@ -139,6 +139,14 @@ const routes = [
         meta: { requiresAuth: true, requiredLevel: 3, title: 'Telegram-бот' },
       },
       {
+        // Статистика: графики и события (только при STATISTICS_ENABLED=true на сервере; иначе экран
+        // скажет, что выключена). Смотреть — уровень 1, что записывать — уровень 2 (docs/statistics.md)
+        path: 'statistics',
+        name: 'Statistics',
+        component: () => import('@/components/StatisticsScreen.vue'),
+        meta: { requiresAuth: true, requiredLevel: 1, title: 'Статистика' },
+      },
+      {
         // Журнал оповещений Node-RED и служб сервера
         path: 'messages',
         name: 'Messages',

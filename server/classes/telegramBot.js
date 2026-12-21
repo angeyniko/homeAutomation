@@ -123,7 +123,7 @@ class TelegramBot {
   }
 
   // Фото из памяти (Buffer JPEG): Bot API принимает файл только в multipart/form-data
-  sendPhoto(chatId, jpeg, { caption = '', filename = 'photo.jpg', ...extra } = {}) {
+  sendPhoto(chatId, jpeg, { caption = '', filename = 'photo.jpg', mime = 'image/jpeg', ...extra } = {}) {
     const form = new FormData();
     form.append('chat_id', String(chatId));
     if (caption) {
@@ -131,7 +131,7 @@ class TelegramBot {
       form.append('parse_mode', 'HTML');
     }
     for (const [k, v] of Object.entries(extra)) form.append(k, String(v));
-    form.append('photo', new Blob([jpeg], { type: 'image/jpeg' }), filename);
+    form.append('photo', new Blob([jpeg], { type: mime }), filename);
     return this.call('sendPhoto', form);
   }
 

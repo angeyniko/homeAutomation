@@ -30,6 +30,7 @@ const deviceCatalog = require('./services/deviceCatalog.js');
 const { createCommandGateway } = require('./services/commandGateway.js');
 const configStore = require('./services/configStore.js');
 const automationService = require('./services/automationService.js');
+const { features } = require('./services/features.js');
 
 const { addMessageToQueue, processAllQueues, messageQueue, onDeviceMessage } = require('./services/messageStore.js');
 const { createHealthMonitor, isLoopback } = require('./services/healthMonitor.js');
@@ -179,6 +180,14 @@ const handleShutdown = async (exitCode = 0) => {
       modbusRtuBridge.stop();
       safeWrite('✅ Modbus RTU остановлен');
     }
+    if (statistics) {
+      try {
+        const { samples, events } = statistics.stop();
+        safeWrite(`✅ Статистика записана: значений ${samples}, событий ${events}`);
+      } catch (e) {
+        safeWrite(`⚠️ Статистика не записана: ${e.message}`);
+      }
+    }
     // Значения датчиков из очереди и кэша — на диск (обычно пишутся раз в CONFIG_FLUSH_SEC)
     try {
       await processAllQueues();
@@ -315,14 +324,34 @@ const commandGateway = createCommandGateway({
     { name: 'modbus', enabled: () => MODBUS_ENABLED, handleCommand: (...a) => modbusBridge.handleCommand(...a) },
     { name: 'modbus-rtu', enabled: () => MODBUS_RTU_ENABLED, handleCommand: (...a) => modbusRtuBridge.handleCommand(...a) },
   ],
-  // Ручные команды (приложение, Telegram) — автоматике: сценарии ждут manualOverrideSec
-  onExecuted: (event) => automationService.get().onCommand(event),
+  // Ручные команды (приложение, Telegram) — автоматике: сценарии ждут manualOverrideSec;
+  // все команды — статистике (значения уставок, события ручного управления)
+  onExecuted: (event) => {
+    automationService.get().onCommand(event);
+    if (statistics) statistics.onCommand(event);
+  },
 });
 
 // Автоматика (сценарии) на сервере: значения устройств — до записи в config-файл, команды —
 // через commandGateway, как у приложения (AUTOMATION_ENGINE, services/automationService.js)
 automationService.setExecutor((args) => commandGateway.execute(args));
 onDeviceMessage((dID, message) => automationService.get().onDevicePost(dID, message));
+
+// Статистика (STATISTICS_ENABLED=true, docs/statistics.md): только наблюдает. Выключена — модуль
+// и SQLite не загружаются, таймеров и подписок нет.
+let statistics = null;
+if (features.statistics) {
+  try {
+    statistics = require('./services/statisticsService.js').get();
+    statistics.start({ bus: require('./services/eventBus.js') });
+    onDeviceMessage((dID, message) => statistics.onDevicePost(dID, message));
+  } catch (e) {
+    statistics = null;
+    logger.logErrorMessage(`[Serverapp] - статистика не запущена: ${e.message}`);
+  }
+} else {
+  logger.logInfoMessage('[Serverapp] - Статистика отключена (STATISTICS_ENABLED=false)');
+}
 
 logger.logInfoMessage(
   `[Serverapp] - WebSocket: NodeRED порт ${wsRedPORT}, Dashboard порт ${wsDashPORT}, ` +
@@ -491,6 +520,10 @@ if (NODERED_ENABLED) {
                       wsManager.updateConnection('nRED_connections', connectionId, Date.now(), checkInputMessage.data.name);
                       // Версии клиента, сервера и Node-RED совпадают (rules.md, «Версии»)
                       checkNodeRedVersion(dID, checkInputMessage.data.payload, logger);
+                      if (statistics && dID) {
+                        ws.statisticsDID = dID; // при закрытии соединение уже удалено из wsManager
+                        statistics.onConnection(dID, true);
+                      }
                       // Сценарии сервера — в Node-RED (без файла на сервере он работает по своему)
                       scenarioService.get().sendToNodeRED(dID)
                         .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - сценарии → ${dID}: ${e.message}`));
@@ -542,6 +575,7 @@ if (NODERED_ENABLED) {
 
   ws.on('close', () => {
     logger.logInfoMessage(`[Serverapp] - WSSNodeRED - WebSocket connection closed`);
+    if (statistics && ws.statisticsDID && !isShuttingDown) statistics.onConnection(ws.statisticsDID, false);
   });
 
   ws.on('error', (error) => {

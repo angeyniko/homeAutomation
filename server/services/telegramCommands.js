@@ -7,6 +7,8 @@
 //   /alarm [активные | все]      — уведомления
 //   /set [комната параметр значение]  — изменить уставку или переключатель «Состояния устройств»
 //   /mode [режим [вкл|выкл]]     — режимы работы (Все дома, Охрана, Эко, Норма): показать, переключить
+//   /chart [комната [параметр] [сутки|неделя|месяц|год]] — график статистики картинкой
+//                                  (только при STATISTICS_ENABLED=true, docs/statistics.md)
 //
 // Аргументы — через пробел, без них — кнопки (inline keyboard). /set всегда заканчивается
 // подтверждением кнопкой; запись идёт тем же путём, что из приложения (executeCommand →
@@ -19,7 +21,7 @@
 //
 // callback_data кнопок (до 64 байт): o:<dID> · i:m | i:R | i:P | i:C (подменю) · i:a (всё) · i:r:<room> ·
 // i:k:<группа: dTemp> · i:c, i:n:<номер> (кнопки прежних версий) · p:a | p:<cameraId> · v:<cameraId> (видео) ·
-// a:on | a:all · s:r:<room> | s:i:<room>:<sp|sy>:<item> | s:d:<±шаг> | s:b:<1|0> | s:ok | s:x · m:<режим>:<1|0>
+// a:on | a:all · c:<room>:<d|w|m|y> (график) · s:r:<room> | s:i:<room>:<sp|sy>:<item> | s:d:<±шаг> | s:b:<1|0> | s:ok | s:x · m:<режим>:<1|0>
 'use strict';
 
 const logger = require('./logger.js');
@@ -35,6 +37,13 @@ const CHANNEL_LABEL = { web: 'веб', telegram: 'Telegram', both: 'веб + Tel
 const WORDS_ALL = ['все', 'всё', 'all'];
 const WORDS_ACTIVE = ['активные', 'active', 'акт'];
 const WORDS_CAMERAS = ['камеры', 'камера', 'cameras', 'camera'];
+// Период графика: код кнопки → слова команды, период статистики, подпись
+const CHART_PERIODS = {
+  d: { words: ['сутки', 'день', 'day', '24ч'], period: 'day', title: 'сутки', button: 'Сутки' },
+  w: { words: ['неделя', 'неделю', 'week', '7д'], period: 'week', title: 'неделя', button: 'Неделя' },
+  m: { words: ['месяц', 'month', '30д'], period: 'month', title: 'месяц', button: 'Месяц' },
+  y: { words: ['год', 'year'], period: 'year', title: 'год', button: 'Год' },
+};
 
 const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const mskTime = (t) => (t ? new Date(t).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '');
@@ -58,7 +67,8 @@ function keyboard(buttons, perRow = 2) {
 const btn = (text, data) => ({ text: String(text).slice(0, 60), callback_data: String(data).slice(0, 64) });
 
 function createTelegramCommands({
-  ui,                       // { send(chatId, html, keyboard?) → { message_id }, edit(chatId, msgId, html, keyboard?), photo(chatId, jpeg, caption), answer(cbId, text?) }
+  ui,                       // { send(chatId, html, keyboard?) → { message_id }, edit(chatId, msgId, html, keyboard?), photo(chatId, jpeg, caption),
+                            //   chart(chatId, png, caption, keyboard?), answer(cbId, text?) }
   readConfig,               // async (dID) → объект <dID>.json
   notificationStore,        // { list(dID), readStatus(dID) }
   cameras,                  // { list(dID, level) → [{ id, title, status }], frame(dID, cameraId) → { jpeg, timestamp, title } | null }
@@ -69,6 +79,8 @@ function createTelegramCommands({
   menuSettings = { get: async () => ({ hidden: {} }) }, // telegramMenuService: что видно в меню
   clips = null,             // { record(cameraId, users) → { ok, seconds } | { ok: false, reason } } — видео по запросу
   regulation = null,        // { states(dID) → [состояние регулятора из automationService.snapshot] } — строки 🎯 в комнате
+  charts = null,            // статистика (STATISTICS_ENABLED): { rooms(dID) → Map(room → [{ key, title }]),
+                            //   render(dID, { keys, period, title }) → PNG } — /chart и кнопка «📈 За сутки»
   now = Date.now,
 }) {
   const selected = new Map(Object.entries(contextStore?.load?.() || {})); // chatId → dID
@@ -255,7 +267,8 @@ function createTelegramCommands({
     await ui.send(chatId, `📋 Объект <b>${escapeHtml(obj.dID)}</b> · ${escapeHtml(mskTime(now()))}`);
     // по сообщению на комнату — лимит Telegram 4096 символов
     const regs = regulatorLines(obj);
-    for (const r of view.rooms) await ui.send(chatId, roomText(r, active, regs));
+    const rec = await chartRooms(obj.dID);
+    for (const r of view.rooms) await ui.send(chatId, roomText(r, active, regs), chartButton(rec, r));
     if (!view.cams.length) return true;
     const photos = view.cams
       .map((c) => ({ c, f: cameras.frame(obj.dID, c.id) }))
@@ -285,7 +298,8 @@ function createTelegramCommands({
     const foundRooms = byKey.length ? byKey : ov.findRooms(view.rooms, arg);
     if (foundRooms.length) {
       const regs = regulatorLines(obj);
-      for (const r of foundRooms) await ui.send(chatId, roomText(r, active, regs));
+      const rec = await chartRooms(obj.dID);
+      for (const r of foundRooms) await ui.send(chatId, roomText(r, active, regs), chartButton(rec, r));
       return true;
     }
     // Параметр: сначала группа по стандартному названию («температура»), затем своё название («улица»)
@@ -310,7 +324,76 @@ function createTelegramCommands({
     const view = await loadView(obj, { fresh: true });
     const room = view.rooms.find((r) => r.key === roomKey);
     if (!room) return ui.send(chatId, 'Комната скрыта в меню или удалена. /info — заново.');
-    return ui.send(chatId, roomText(room, await activeIds(obj.dID), regulatorLines(obj)));
+    return ui.send(chatId, roomText(room, await activeIds(obj.dID), regulatorLines(obj)), chartButton(await chartRooms(obj.dID), room));
+  }
+
+  // ── /chart: график статистики ────────────────────────────────────────
+  // Комнаты, у которых записываются параметры или регуляторы; статистика выключена — пусто
+  async function chartRooms(dID) {
+    if (!charts) return new Map();
+    try {
+      return await charts.rooms(dID);
+    } catch (e) {
+      logger.logErrorMessage(`[telegramCommands] - графики ${dID}: ${e.message}`);
+      return new Map();
+    }
+  }
+
+  function chartButton(rec, room) {
+    return rec.get(room.key)?.length ? keyboard([btn('📈 За сутки', `c:${room.key}:d`)], 1) : undefined;
+  }
+
+  async function sendChart(chatId, obj, room, series, code) {
+    const p = CHART_PERIODS[code] || CHART_PERIODS.d;
+    let png;
+    try {
+      png = await charts.render(obj.dID, { keys: series.map((x) => x.key), period: p.period, title: `${room.title} — ${p.title}` });
+    } catch (e) {
+      logger.logErrorMessage(`[telegramCommands] - график ${obj.dID}/${room.key}: ${e.message}`);
+      return ui.send(chatId, `📈 Не удалось построить график: ${escapeHtml(e.message)}`);
+    }
+    const others = Object.entries(CHART_PERIODS).filter(([c]) => c !== code).map(([c, x]) => btn(x.button, `c:${room.key}:${c}`));
+    return ui.chart(chatId, png, `📈 ${room.title} — ${p.title} · ${obj.dID}`, keyboard(others, 3));
+  }
+
+  async function chart(chatId, obj, arg) {
+    if (!charts) return ui.send(chatId, 'Статистика на сервере выключена (STATISTICS_ENABLED).');
+    const view = await loadView(obj, { fresh: true });
+    const rec = await chartRooms(obj.dID);
+    const rooms = view.rooms.filter((r) => rec.get(r.key)?.length);
+    if (!rooms.length) {
+      return ui.send(chatId, 'Для графиков ничего не записывается. В приложении: «Статистика» → выбрать параметры, или настройки карточки.');
+    }
+    if (!arg) return ui.send(chatId, '📈 <b>График за сутки</b> — какая комната?', keyboard(rooms.map((r) => btn(`🏠 ${r.title}`, `c:${r.key}:d`)), 2));
+    const words = arg.split(/\s+/).filter(Boolean);
+    let code = 'd';
+    const lastCode = Object.keys(CHART_PERIODS).find((c) => CHART_PERIODS[c].words.includes(ov.norm(words[words.length - 1])));
+    if (lastCode) {
+      code = lastCode;
+      words.pop();
+    }
+    // Комната — самое длинное начало запроса, которое находит комнату; остальное — параметр
+    for (let i = words.length; i >= 1; i--) {
+      const byKey = rooms.filter((r) => r.key === words.slice(0, i).join(' '));
+      const found = byKey.length ? byKey : ov.findRooms(rooms, words.slice(0, i).join(' '));
+      if (!found.length) continue;
+      const room = found[0];
+      const rest = words.slice(i).join(' ');
+      const all = rec.get(room.key);
+      const series = rest ? all.filter((x) => ov.matches(rest, x.title)) : all;
+      if (!series.length) return ui.send(chatId, `В комнате «${escapeHtml(room.title)}» не записывается «${escapeHtml(rest)}». Записываются: ${escapeHtml(all.map((x) => x.title).join(', '))}.`);
+      return sendChart(chatId, obj, room, series, code);
+    }
+    return ui.send(chatId, `Комната «${escapeHtml(words.join(' '))}» не найдена или для неё ничего не записывается. /chart — список.`);
+  }
+
+  async function chartRoom(chatId, obj, roomKey, code) {
+    if (!charts) return ui.send(chatId, 'Статистика на сервере выключена (STATISTICS_ENABLED).');
+    const view = await loadView(obj, { fresh: true });
+    const room = view.rooms.find((r) => r.key === roomKey);
+    const series = (await chartRooms(obj.dID)).get(roomKey) || [];
+    if (!room || !series.length) return ui.send(chatId, 'Для этой комнаты графиков нет. /chart — список.');
+    return sendChart(chatId, obj, room, series, code);
   }
 
   async function infoGroup(chatId, obj, groupId) {
@@ -693,7 +776,7 @@ function createTelegramCommands({
   }
 
   // ── Маршрутизация ────────────────────────────────────────────────────
-  const COMMANDS = { info, photo, alarm, set, mode };
+  const COMMANDS = { info, photo, alarm, set, mode, chart };
 
   async function runCommand(chatId, cmd, arg, users) {
     if (cmd === 'object') {
@@ -774,6 +857,7 @@ function createTelegramCommands({
     if (kind === 'v') return withObject(chatId, users, 'info', '', (obj) => requestVideo(chatId, obj, [a, b].filter(Boolean).join(':'), users));
     if (kind === 'p') return runCommand(chatId, 'photo', a === 'a' ? 'все' : [a, b].filter(Boolean).join(':'), users);
     if (kind === 'a') return runCommand(chatId, 'alarm', a === 'on' ? 'активные' : 'все', users);
+    if (kind === 'c') return withObject(chatId, users, 'chart', '', (obj) => chartRoom(chatId, obj, a, b));
     if (kind === 'm') {
       if (!modes || !modeDefs.MODE_IDS.includes(a)) return true;
       return withObject(chatId, users, 'mode', '', (obj) => switchMode(chatId, obj, a, b === '1', cq.message?.message_id || null));
@@ -819,4 +903,4 @@ function createTelegramCommands({
   return { command, text, callback, cancel, currentObject, invalidate };
 }
 
-module.exports = { createTelegramCommands, keyboard, btn, MENU, REPLY_KEYBOARD };
+module.exports = { createTelegramCommands, keyboard, btn, MENU, REPLY_KEYBOARD, CHART_PERIODS };

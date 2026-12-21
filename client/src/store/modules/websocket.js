@@ -363,6 +363,7 @@ export default {
             || await dispatch('paramTitles/handleResponse', response, { root: true })
             || await dispatch('telegramMenu/handleResponse', response, { root: true })
             || await dispatch('regulators/handleResponse', response, { root: true })
+            || await dispatch('statistics/handleResponse', response, { root: true })
             || await dispatch('messages/handleResponse', response, { root: true })
             || await dispatch('devices/handleResponse', response, { root: true })
             || await dispatch('users/handleResponse', response, { root: true });

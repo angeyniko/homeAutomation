@@ -149,6 +149,8 @@ sequenceDiagram
 | `/mode охрана вкл` · `/mode эко` | включить / выключить режим словом; без «вкл»/«выкл» — переключить. Пара выключается сама («Охрана» выключает «Все дома») |
 | `/photo` | кадры камер: одна камера — сразу кадр, несколько — кнопки |
 | `/photo все` · `/photo ворота` | кадры всех камер · одной камеры |
+| `/chart` | графики (только при `STATISTICS_ENABLED=true`): кнопки комнат, у которых что-то записывается → график комнаты за сутки картинкой, под ним «Неделя», «Месяц», «Год». Подробно — [statistics.md, раздел 8](statistics.md) |
+| `/chart спальня` · `/chart спальня температура неделя` | график комнаты · одного параметра; период — последним словом (сутки, неделя, месяц, год) |
 | `/object` | выбрать объект (конфигурацию), если чат подключён к нескольким |
 | `/help` | справка |
 
@@ -160,6 +162,8 @@ sequenceDiagram
 ⛲ Насос: ON
 🎯 Спальня: тепло: 21,4 °C → 20 (22 −2 Ночь) · нагрев
 ```
+При включённой статистике под комнатой, у которой что-то записывается, — кнопка «📈 За сутки» (график картинкой).
+
 🚨 — для параметра активно уведомление. 🎯 — регулятор комнаты (пользователям уровня 2+): измерено → действующая уставка (базовая и смещения) · что делает; ⚠️ — нет данных датчиков (server/docs/regulators.md).
 
 ### 4.5. Меню `/info` и постоянные кнопки
@@ -308,7 +312,8 @@ sequenceDiagram
 | `services/objectView.js` → `paramGroups`, `visibleRooms` | группы параметров по внутреннему ключу; фильтр по настройке видимости |
 | `services/objectView.js` | комнаты и параметры из `<dID>.json`, названия и единицы (как в клиенте), поиск по названию, изменяемые элементы и лимиты |
 | `services/commandGateway.js` | единый механизм команд изменения для приложения и бота: мост Modbus или `handlePost` + рассылка |
-| `classes/telegramBot.js` | Bot API: `getUpdates` (сообщения и нажатия кнопок; очередь по чатам — `dispatch`), `sendMessage`, `editMessageText`, `answerCallbackQuery`, `sendPhoto`, `sendMediaGroup` (альбом), `sendVideo` (multipart), `deleteMessage`, `setMyCommands` |
+| `classes/telegramBot.js` | Bot API: `getUpdates` (сообщения и нажатия кнопок; очередь по чатам — `dispatch`), `sendMessage`, `editMessageText`, `answerCallbackQuery`, `sendPhoto`, `sendMediaGroup` (альбом), `sendVideo` (multipart; `sendPhoto` с `mime` — PNG графика), `deleteMessage`, `setMyCommands` |
+| `services/statisticsChart.js` | картинка графика для `/chart`: SVG → PNG (`@resvg/resvg-wasm`, шрифт DejaVu Sans) |
 | `services/telegramMenuService.js` | что видно в меню `/info`: `<dID>_telegram_menu.json`, `get/post telegramMenu`, подписка бота на изменения |
 | `services/userStore.js` | `verifyCredentials`, `setTelegram`, `clearTelegram`, `findAllByTelegramChatId`, `findUsersForNotification` |
 | `services/notificationService.js` | уведомления по условиям → `sendNotificationEvent` (канал `telegram` / `both`) |

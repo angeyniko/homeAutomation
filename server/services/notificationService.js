@@ -20,6 +20,7 @@ const WebSocket = require('ws');
 const logger = require('./logger.js');
 const nc = require('./notifyConfig.js');
 const rules = require('./notificationRules.js');
+const bus = require('./eventBus.js');
 
 const withWeb = (channel) => channel === 'web' || channel === 'both';
 const withTelegram = (channel) => channel === 'telegram' || channel === 'both';
@@ -154,6 +155,7 @@ function createNotificationService({
   function deliver(dID, item, entry, text, photos, extra = {}) {
     const payload = eventPayload(item, entry, { text, ...extra });
     const ws = sendToDID(dID, 'post', 'notificationEvent', payload);
+    bus.emit('notification', { dID, payload });
     logger.logInfoMessage(
       `[notificationService] - ${dID}/${item.id} ${entry.status}${extra.reason ? ` (${extra.reason})` : ''}: ` +
       `веб ${ws}, канал ${item.channel}`

@@ -22,6 +22,7 @@
 
 const fs = require('fs/promises');
 const logger = require('./logger.js');
+const bus = require('./eventBus.js');
 const SCN = require('./scenarioEngine.js');
 const { buildCatalog, initialValues, normalizeValue, pointKey, REQUESTS } = require('./scenarioCatalog.js');
 const { createScenarioRunner } = require('./scenarioRunner.js');
@@ -49,6 +50,7 @@ function createAutomationService({
   tickMs = TICK_MS,
   catalogCheckMs = CATALOG_CHECK_MS,
   log = logger,
+  onJournal = (dID, entry) => bus.emit('automation', { dID, ...entry }), // наблюдатели (статистика)
 } = {}) {
   const objects = new Map(); // dID → { ctx, units, catalog, catalogAt, queue }
   const pending = new Map(); // dID → Promise создания
@@ -64,6 +66,11 @@ function createAutomationService({
         ctx.log.push(e);
         if (ctx.log.length > LOG_SIZE) ctx.log.splice(0, ctx.log.length - LOG_SIZE);
         if (important) log.logInfoMessage(`[automation] - ${dID}: ${id}: ${ev}${text ? ` — ${text}` : ''}`);
+        try {
+          onJournal(dID, { ...e, important, kind: ctx.kindOf(id) });
+        } catch (err) {
+          log.logErrorMessage(`[automation] - наблюдатель журнала: ${err.message}`);
+        }
       },
       rateOk(key, maxPerMin) {
         const t = now();
@@ -77,6 +84,7 @@ function createAutomationService({
         return false;
       },
       isActiveClaim: () => false, // уточняют регуляторы
+      kindOf: (id) => (id === '*' ? 'object' : 'scenario'), // уточняет create: регулятор или сценарий
     };
     return ctx;
   }
@@ -100,6 +108,11 @@ function createAutomationService({
     const obj = { dID, ctx, scenarios, regulators, units, catalog, catalogAt: now(), queue: Promise.resolve() };
     // Точку отпустил сценарий — её снова выставляет регулятор (и наоборот, loadRegulators)
     ctx.onReleased = (key) => regulators.released(key);
+    ctx.kindOf = (id) => {
+      if (id === '*') return 'object';
+      return regulators.compiled?.list.some((r) => r.id === id) || (regulators.raw?.regulators && id in regulators.raw.regulators)
+        ? 'regulator' : 'scenario';
+    };
     objects.set(dID, obj);
     const [scnRaw, regRaw] = await Promise.all([readScenarios(dID), readRegulators(dID)]);
     dispatch(obj, scenarios.load(scnRaw, catalog, 'старт'));

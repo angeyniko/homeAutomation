@@ -305,6 +305,14 @@ function compile(raw, catalog) {
   return { settings, list, invalid, raws };
 }
 
+// Отдельное условие (статистика: «записывать, пока…») → { ok, node, refs, errors }
+function compileCondition(raw, catalog) {
+  const errs = [];
+  const refs = new Set();
+  const node = compileCond(raw, catalog, errs, '1', 1, { n: 0 }, refs);
+  return errs.length || !node ? { ok: false, errors: errs.length ? errs : ['пустое условие'] } : { ok: true, node, refs: [...refs] };
+}
+
 // ── Вычисление ──────────────────────────────────────────────────────
 // Местное время: now + сдвиг пояса (без перехода на летнее время)
 function local(now, tzOffsetMin) {
@@ -454,6 +462,6 @@ function modeValues(active) {
 }
 
 module.exports = {
-  compile, compileScenario, evaluate, actionValue, local, modeValues, compare, resolveRef,
+  compile, compileScenario, compileCondition, evaluate, actionValue, local, modeValues, compare, resolveRef,
   MODES, LIMITS, DEFAULTS, REQUESTS, modeKey,
 };

@@ -42,7 +42,7 @@ function fakeModes() {
 
 function setup({
   users = [user()], items = ITEMS, modes = fakeModes(), config = CONFIG, exec = { ok: true, via: 'config' },
-  cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1, hidden = {}, clips = null, t = () => 1000000, regulation = null,
+  cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1, hidden = {}, clips = null, t = () => 1000000, regulation = null, charts = null,
 } = {}) {
   let msgId = 0;
   const sent = [];
@@ -50,6 +50,7 @@ function setup({
     send: jest.fn(async (chatId, html, kb) => { sent.push({ html, kb }); return { message_id: ++msgId }; }),
     edit: jest.fn(async (chatId, id, html, kb) => { sent.push({ edit: id, html, kb }); return {}; }),
     photo: jest.fn(async () => ({})),
+    chart: jest.fn(async (chatId, png, caption, kb) => { sent.push({ chart: png, html: caption, kb }); return {}; }),
     album: jest.fn(async () => ({})),
     answer: jest.fn(async () => true),
   };
@@ -68,6 +69,7 @@ function setup({
     menuSettings,
     clips,
     regulation,
+    charts,
     now: t,
   });
   const last = () => sent.at(-1);
@@ -428,5 +430,57 @@ describe('/set', () => {
     expect(last().html).toContain('(устройство подтвердило)');
     await press('s:ok');
     expect(last().html).toContain('устарело');
+  });
+});
+
+describe('/chart', () => {
+  const fakeCharts = () => ({
+    rooms: jest.fn(async () => new Map([['room02', [{ key: 'room02|dTemp02', title: 'Температура' }, { key: 'room02|dHum02', title: 'Влажность' }]]])),
+    render: jest.fn(async () => Buffer.from('PNG')),
+  });
+
+  test('статистика выключена — сообщение, кнопки графика в /info нет', async () => {
+    const { cmd, last } = setup();
+    await cmd('info', 'спальня');
+    expect(last().kb).toBeUndefined();
+    await cmd('chart');
+    expect(last().html).toContain('выключена');
+  });
+
+  test('без аргумента — комнаты с записью; кнопка строит график за сутки с кнопками периодов', async () => {
+    const charts = fakeCharts();
+    const { cmd, last, buttons, press } = setup({ charts });
+    await cmd('chart');
+    expect(buttons().map((b) => b.callback_data)).toEqual(['c:room02:d']);
+    await press('c:room02:d');
+    expect(charts.render).toHaveBeenCalledWith('igumen', { keys: ['room02|dTemp02', 'room02|dHum02'], period: 'day', title: 'Спальня — сутки' });
+    expect(last().chart).toEqual(Buffer.from('PNG'));
+    expect(buttons().map((b) => b.callback_data)).toEqual(['c:room02:w', 'c:room02:m', 'c:room02:y']);
+  });
+
+  test('/chart комната параметр период', async () => {
+    const charts = fakeCharts();
+    const { cmd, last } = setup({ charts });
+    await cmd('chart', 'спальня влаж неделя');
+    expect(charts.render).toHaveBeenCalledWith('igumen', { keys: ['room02|dHum02'], period: 'week', title: 'Спальня — неделя' });
+    await cmd('chart', 'спальня давление');
+    expect(last().html).toContain('не записывается');
+    await cmd('chart', 'гостиная');
+    expect(last().html).toContain('не найдена');
+  });
+
+  test('в /info у комнаты с записью — кнопка «📈 За сутки»', async () => {
+    const { cmd, buttons, press } = setup({ charts: fakeCharts() });
+    await cmd('info', 'спальня');
+    expect(buttons().map((b) => [b.text, b.callback_data])).toEqual([['📈 За сутки', 'c:room02:d']]);
+    await press('r:x'); // посторонняя кнопка не мешает
+  });
+
+  test('ошибка построения — понятное сообщение', async () => {
+    const charts = fakeCharts();
+    charts.render.mockRejectedValue(new Error('нет данных'));
+    const { press, last } = setup({ charts });
+    await press('c:room02:d');
+    expect(last().html).toContain('Не удалось построить график');
   });
 });

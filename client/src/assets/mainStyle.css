@@ -1435,6 +1435,59 @@ nav a.router-link-exact-active {
 /* Строка регулятора на карточке комнаты (MainBody): действующая уставка и что делает */
 .regulator-room-line { margin: 0.2rem 0 0; font-size: 0.85rem; opacity: calc(0.85 + var(--glass-muted-lift, 0)); }
 
+/* --- 6.3б Статистика (StatisticsScreen.vue, StatisticsChart.vue, StatisticsParamForm.vue) ---
+   График — SVG на тёмном стекле: цвета серий — категориальная палитра для тёмной поверхности (порядок
+   постоянный, цвет за серией, не за местом), текст — цветом текста, сетка и оси приглушённые.
+   Нагрев / охлаждение — полосы тонами уставки (--tone-warm / --tone-cool). */
+.stat-page { gap: 0.6rem; }
+.stat-chart { width: 100%; overflow: hidden; }
+.stat-chart-svg { display: block; font-size: 12px; touch-action: pan-y; user-select: none; }
+.stat-grid line { stroke: currentColor; stroke-opacity: 0.12; stroke-width: 1; }
+.stat-axis { stroke: currentColor; stroke-opacity: 0.45; stroke-width: 1; }
+.stat-axis-text { fill: currentColor; fill-opacity: calc(0.7 + var(--glass-muted-lift, 0)); }
+.stat-line { fill: none; stroke: var(--stat-color); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.stat-range { fill: var(--stat-color); fill-opacity: 0.16; stroke: none; }
+.stat-dot { fill: var(--stat-color); stroke: var(--background_color); stroke-width: 2; }
+.stat-color-1 { --stat-color: #338ced; }
+.stat-color-2 { --stat-color: #e76624; }
+.stat-color-3 { --stat-color: #00a888; }
+.stat-color-4 { --stat-color: #d28e05; }
+.stat-color-5 { --stat-color: #e24d8b; }
+.stat-color-6 { --stat-color: #0aac23; }
+.stat-color-7 { --stat-color: #9887ef; }
+.stat-color-8 { --stat-color: #eb6263; }
+.stat-band--heat { fill: var(--tone-warm); fill-opacity: 0.16; }
+.stat-band--cool { fill: var(--tone-cool); fill-opacity: 0.16; }
+.stat-event path { fill: currentColor; fill-opacity: 0.7; }
+.stat-event--notification path { fill: var(--red); fill-opacity: 1; }
+.stat-event--scenario path { fill: #9887ef; fill-opacity: 1; }
+.stat-event--regulator path { fill: var(--tone-warm); fill-opacity: 1; }
+.stat-event--mode path { fill: var(--green); fill-opacity: 1; }
+.stat-event--command path { fill: var(--tone-cool); fill-opacity: 1; }
+.stat-tip-line { stroke: currentColor; stroke-opacity: 0.5; stroke-width: 1; stroke-dasharray: 3 3; }
+.stat-tip-box { fill: var(--background_color); fill-opacity: 0.92; stroke: currentColor; stroke-opacity: 0.25; }
+.stat-tip-text { fill: currentColor; }
+.stat-tip-text.stat-color-1, .stat-tip-text.stat-color-2, .stat-tip-text.stat-color-3, .stat-tip-text.stat-color-4,
+.stat-tip-text.stat-color-5, .stat-tip-text.stat-color-6, .stat-tip-text.stat-color-7, .stat-tip-text.stat-color-8 { fill: currentColor; }
+.stat-legend { list-style: none; margin: 0 0 0.4rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.85rem; }
+.stat-legend li { display: flex; align-items: center; gap: 0.4rem; }
+.stat-legend-swatch { display: inline-block; width: 18px; height: 3px; border-radius: 2px; background: var(--stat-color, currentColor); }
+.stat-legend-swatch--heat { height: 12px; background: var(--tone-warm); opacity: 0.4; }
+.stat-legend-swatch--cool { height: 12px; background: var(--tone-cool); opacity: 0.4; }
+.stat-pick-group { display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.4rem; }
+.scenario-option--inline { flex-direction: row; align-items: center; gap: 0.5rem; }
+.stat-journal { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
+.stat-journal li { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-left: 0.5rem; border-left: 3px solid var(--sensor-gray); overflow-wrap: anywhere; }
+.stat-journal li.stat-event--notification { border-left-color: var(--red); }
+.stat-journal li.stat-event--scenario { border-left-color: #9887ef; }
+.stat-journal li.stat-event--regulator { border-left-color: var(--tone-warm); }
+.stat-journal li.stat-event--mode { border-left-color: var(--green); }
+.stat-journal li.stat-event--command { border-left-color: var(--tone-cool); }
+.stat-journal-time { opacity: calc(0.7 + var(--glass-muted-lift, 0)); white-space: nowrap; }
+.stat-journal-type { font-weight: 600; }
+.stat-form { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem; border-radius: 0.6rem; background: var(--glass); margin-bottom: 0.5rem; }
+.stat-card-panel { display: flex; flex-direction: column; gap: 0.6rem; }
+
 /* ===== 7. POPUP И ВЫПАДАЮЩЕЕ МЕНЮ ===== */
 /* Окна сообщений (PopupMenu.vue) и уведомлений (NotificationPopup.vue) — в стиле экранов приложения:
    тёмное стекло, светлый текст, заголовок шрифтом шапки, оранжевая линия под заголовком, оранжевая кнопка.
@@ -1655,7 +1708,7 @@ form button:active {
 /* Списки и сетки (базовые одноколоночные) */
 .schedules-list,
 .notifications-list,
-.statistics-list {
+.stat-card-panel {
   margin-top: 1.5rem;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -1688,8 +1741,7 @@ form button:active {
   border: 2px solid var(--green) !important;
   box-shadow: 0 0 10px rgba(52, 181, 52, 0.3);
 }
-.settings-block.selected .settings-value,
-.settings-block.selected .statistic-value {
+.settings-block.selected .settings-value {
   color: var(--orange) !important;
   font-weight: 600;
 }
@@ -2090,10 +2142,6 @@ form button:active {
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     width: 80%;
   }
-  .statistics-list {
-    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
-    width: 90%;
-  }
   .settings-two-columns {
     flex-direction: row;
     gap: 24px;
@@ -2126,10 +2174,6 @@ form button:active {
     gap: 1rem;
     margin: 1rem auto 0;
   }
-  .statistics-list {
-    grid-template-columns: repeat(auto-fill, minmax(580px, 1fr));
-    width: 90%;
-  }
   .settings-block.clickable {
     max-width: 14vw;
   }
@@ -2137,10 +2181,6 @@ form button:active {
 
 /* ≥1200px: крупные десктопы */
 @media (min-width: 1200px) {
-  .statistics-list {
-    max-width: 78%;
-    grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
-  }
   .settings-block.clickable {
     max-width: 12vw;
   }
@@ -2162,9 +2202,6 @@ form button:active {
 @media (max-width: 400px) {
   .schedules-list,
   .notifications-list,
-  .statistics-list {
-    max-width: 98%;
-  }
   .mainBody {
     --card-gap: 0.7rem;   /* две плашки в ряд вплоть до ~340px; уже — автоматически одна колонка */
     padding: 0.8rem;

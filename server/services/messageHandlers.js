@@ -28,6 +28,15 @@ const notificationStore = createNotificationStore();
 const scenarioStore = createScenarioStore();
 
 const { writeFileSafely, readFileSafely, markDirty } = require('./configStore');
+const { features } = require('./features.js');
+
+// Статистика подключается, только если включена (STATISTICS_ENABLED): без неё SQLite не загружается
+function statistics() {
+  if (!features.statistics) {
+    throw Object.assign(new Error('Статистика выключена на сервере (STATISTICS_ENABLED)'), { code: 'STATISTICS_DISABLED' });
+  }
+  return require('./statisticsService.js').get();
+}
 
 // ── Утилиты ─────────────────────────────────────────────────────────────
 function getClientIP(clientId) {
@@ -164,6 +173,7 @@ const handleAuth = async (clientId, data) => {
           mustChangePassword: result.mustChangePassword,
           profile: result.profile,
           service: serviceConfig.clientInfo(), // демо-период и ТО
+          features, // включённые модули сервера (services/features.js)
         });
         break;
       }
@@ -182,6 +192,7 @@ const handleAuth = async (clientId, data) => {
           mustChangePassword: result.mustChangePassword,
           profile: result.profile,
           service: serviceConfig.clientInfo(), // демо-период и ТО
+          features, // включённые модули сервера (services/features.js)
         });
         break;
       }
@@ -336,9 +347,24 @@ const handleGet = async (clientId, data) => {
         sendResponse('schedules', schedulesData.data);
         break;
       }
-      case 'statistics': {
-        const statisticsData = await readFileSafely(dID, 'statistics');
-        sendResponse('statistics', statisticsData.data);
+      // Статистика (docs/statistics.md): только при STATISTICS_ENABLED=true
+      case 'statisticsConfig': {
+        sendResponse('statisticsConfig', await statistics().getConfig(dID));
+        break;
+      }
+      case 'statisticsQuery': {
+        const q = data.payload || {};
+        const result = await statistics().query(dID, q);
+        sendResponse('statisticsQuery', { reqId: q.reqId ?? null, ...result });
+        break;
+      }
+      case 'statisticsEvents': {
+        const q = data.payload || {};
+        sendResponse('statisticsEvents', { reqId: q.reqId ?? null, ...(await statistics().events(dID, q)) });
+        break;
+      }
+      case 'statisticsInfo': {
+        sendResponse('statisticsInfo', await statistics().info(dID));
         break;
       }
       case 'devices': {
@@ -788,41 +814,15 @@ const handlePost = async (clientId, data) => {
       break;
     }
 
-    case 'addstatistics': {
+    // Что записывает статистика: { action, configData } (docs/statistics.md)
+    case 'statisticsConfig': {
       try {
-        const { room: r, param: p, configData } = pay;
-        if (!r || !p || !configData) throw new Error('Отсутствуют room/param/configData');
-        const { data: cfgData, filePath: cfgPath } = await addConfigItem(dID, 'statistics', r, p, configData);
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'statistics'));
-      } catch (e) { sendError('addStatisticsError', e.message); }
-      break;
-    }
-
-    case 'delstatistics': {
-      try {
-        const { Ids } = pay;
-        if (!room || !param || !Array.isArray(Ids)) throw new Error('Отсутствуют room/param/Ids');
-        const { data: cfgData, filePath: cfgPath, removedCount } =
-          await deleteConfigItems(dID, 'statistics', room, param, Ids);
-        if (removedCount === 0) {
-          sendResponse('delStatisticsNoMatch', { message: 'Не найдено', room, param, Ids, removedCount: 0 });
-          break;
-        }
-        sendResponse('delStatisticsSuccess', { message: `Удалено ${removedCount}`, room, param, Ids, removedCount });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'statistics'));
-      } catch (e) { sendError('delStatisticsError', e.message, { code: 'DEL_STATISTIC_ERROR' }); }
-      break;
-    }
-
-    case 'updatestatistics': {
-      try {
-        const { data: cfgData, filePath: cfgPath } =
-          await updateConfigItem(dID, 'statistics', room, param, { id, value_name, value, updated });
-        ({ fileUpdateNeeded, filePath, dataToWrite, responseType, responseRequest, responsePayload }
-          = buildFileResponse(cfgData, cfgPath, 'response', 'statistics'));
-      } catch (e) { sendError('updateStatisticsError', e.message); }
+        const result = await statistics().applyChange(dID, pay.action, pay.configData || {}, actor);
+        sendResponse('statisticsConfigSuccess', { action: pay.action, id: result.id });
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - statisticsConfig(${pay.action}): ${e.message}`);
+        sendError('statisticsConfigError', e.message, { code: e.code || 'STATISTICS_ERROR', action: pay.action });
+      }
       break;
     }
 

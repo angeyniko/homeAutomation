@@ -14,7 +14,7 @@
 | `VUE_APP_PORT` | Порт WS-сервера (`WSD_PORT_IN` сервера) | обязательна |
 | `VUE_APP_WS_PROTOCOL` | `ws` / `wss` | `wss` на https-странице, иначе `ws` |
 | `VUE_APP_LOG_LEVEL` | `dev` \| `info` \| `warn` \| `error` \| `silent` (`prod` = `warn`) | `info` |
-| `VUE_APP_LIM_SCHEDULE_ITEM` / `_STATISTIC_ITEM` | Лимит элементов на пару комната+параметр | 8 / 1 |
+| `VUE_APP_LIM_SCHEDULE_ITEM` | Лимит расписаний на пару комната+параметр | 8 |
 
 - Новая переменная: читать в модуле, который её использует, задавать значение по умолчанию, описывать в таблице и в `example.env`.
 
@@ -41,7 +41,7 @@
 - `store/modules/` — `auth`, `websocket`, `config`, `sortParams`, `settingsConfig`, `popup`, `dropdown`, `log`, `appearance` (тема фона), `video` (камеры, кадры по камерам, подписка), `notifications` (уведомления: конфигурация, статусы, экран, окно), `scenarios` (сценарии автоматизации: набор dID, правка с ожиданием ответа), `users` (пользователи объекта, правки — промисы по одной, ошибки `*Error` сюда направляет `config/handleServerError`), `service` (демо-период, ТО и `passwordMinLength` из `loginSuccess.service`: после окончания демо — попап при каждом нажатии, слушатель `click` в `App.vue`; ТО — попап со ссылкой раз в месяц, отметка `maintenanceShown:<dID>:<логин>` в localStorage); `logger.js` — утилита, не модуль Vuex.
 - `store/classes/manageSetpoints.js` — класс `ManageSetpoints` (объект `settingsData`).
 - `utils/` — `timeUtils`, `timeFieldEditor`, `checkOverlap`, `jwt` (только `exp`), `sensorIcons`, `mainTabs` (вкладки главного экрана — единственный источник), `tone`, `scenarioModel` (сценарии: точки, черновик, проверка, текст), `scenarioTemplates` (шаблоны сценариев).
-- `components/` — `MainView` (оболочка), `MainBody`, `MainBodyValue`, `MainBodySettings` (+ `MainBodySchedule`, `MainBodyStatistic`), `SetpointScreen`, `NotificationScreen` (настройка уведомления), `NotificationPopup` (окно уведомлений), `ScenarioList` (экран «Сценарии»), `ScenarioEditor` (+ `ScenarioCondition`, `ScenarioAction`, `ScenarioPointSelect`, `DurationInput`), `SensorIcon`, `SensorIconSprite`, `CameraGrid` (+ `CameraCard`, `CameraScreen`), `TopNav`, `MenuDropdown`, `PopupMenu`, `AppLogin`, `AppProfile`, `AppSettings`, `AccessDenied`.
+- `components/` — `MainView` (оболочка), `MainBody`, `MainBodyValue`, `MainBodySettings` (+ `MainBodySchedule`, `StatisticsParamForm`), `StatisticsScreen` (+ `StatisticsChart`), `SetpointScreen`, `NotificationScreen` (настройка уведомления), `NotificationPopup` (окно уведомлений), `ScenarioList` (экран «Сценарии»), `ScenarioEditor` (+ `ScenarioCondition`, `ScenarioAction`, `ScenarioPointSelect`, `DurationInput`), `SensorIcon`, `SensorIconSprite`, `CameraGrid` (+ `CameraCard`, `CameraScreen`), `TopNav`, `MenuDropdown`, `PopupMenu`, `AppLogin`, `AppProfile`, `AppSettings`, `AccessDenied`.
 - `tests/unit/` — Jest `<модуль>.spec.js`, общий `setup.js`; общие данные сценариев — `scenarioFixtures.js`.
 
 ## Обмен данными по WebSocket
@@ -69,7 +69,7 @@
 | `auth` | `refresh`, `logout` | `{}` |
 | `auth` | `changePassword` | `{ oldPassword, newPassword }` |
 | `auth` | `resetOwnPassword` | `{}` — сброс своего пароля к паролю по умолчанию (профиль); после ответа сервер завершает все сессии пользователя, клиент — `auth/clearSession` |
-| `get` | `config`, `schedules`, `statistics` | `{}` — на `config` сервер отвечает ещё `notification` и `notificationStatus`, если они есть |
+| `get` | `config`, `schedules` | `{}` — на `config` сервер отвечает ещё `notification` и `notificationStatus`, если они есть |
 | `get` | `notificationSnapshot` | `{ id, cameraId }` — кадр камеры активного уведомления, через `notifications/requestSnapshot` |
 | `post` | `notification` | `{ action: 'create' \| 'edit' \| 'delete', configData }` — через `notifications/save` (уровень 2); сервер рассылает всем вкладкам dID `response/notification` |
 | `get` | `scenarios` | `{}` — через `scenarios/request` (уровень 2) |
@@ -81,13 +81,13 @@
 | `post` | `del<тип>` | `{ room, param, Ids: [...] }` |
 | `post` | `update<тип>` | `settingsData.payload` (`room`, `param`, `id`, `value_name`, `value`, `updated`, `value_type`) — через `config/updateSetpointServer`, `request` ставит компонент элемента (`updateSettingsData({ field: 'request', … })`) |
 
-`<тип>` — `schedules` | `statistics`. Уведомления — отдельный протокол (`docs/notifications.md` в корне репозитория). Новый запрос добавлять одновременно на сервере (обработчик, `REQUIRED_LEVEL`) и здесь.
+`<тип>` — `schedules`. Статистика — свой протокол (`statisticsConfig`, `statisticsQuery`, `statisticsEvents`, `statisticsInfo`; `server/docs/statistics.md`, раздел 6). Уведомления — отдельный протокол (`docs/notifications.md` в корне репозитория). Новый запрос добавлять одновременно на сервере (обработчик, `REQUIRED_LEVEL`) и здесь.
 
 ### Входящие (`websocket/handleMessage`, порядок проверок)
 1. Ответ на ожидающий auth-запрос (`loginSuccess`, `loginError`, `resumeError`, `refreshSuccess`/`refreshError`, `changePasswordSuccess`/`changePasswordError`, `resetOwnPasswordSuccess`/`resetOwnPasswordError`, `authError`) — резолвит/реджектит промис `send`.
 2. `request === 'accessError'` → `auth/handleAccessError` (см. «Сессия»).
 3. `type === 'error'` → `config/handleServerError`: сообщение `payload.message` во всплывающем окне и перезапрос затронутых данных (после ошибки записи значение на экране уже изменено, а сервер или устройство его не приняли). Ошибка get-запроса (`configError`, `<тип>Error`) данные не перезапрашивает; `configError` сразу отклоняет ожидание конфигурации. `notificationError` — сообщение и перезапрос `config` (с ним придут уведомления); `notificationSnapshotError` — молча (кадр уже удалён); `scenariosError` → `scenarios/handleError` (отклоняет ожидающую правку — текст покажет редактор; без ожидания — всплывающее окно; перезапрос `scenarios`).
-4. `type === 'response'` → `video/handleResponse` (`videoCameras`, `videoSnapshot`, `videoSubscribeSuccess`), затем `notifications/handleResponse` (`notification`, `notificationStatus`, `notificationSnapshot`, `notificationSuccess`), затем `scenarios/handleResponse` (`scenarios`, `scenariosSuccess`), иначе `config/handleConfigResponse` (`config`, `schedules`, `statistics`; остальные ответы игнорируются).
+4. `type === 'response'` → `video/handleResponse` (`videoCameras`, `videoSnapshot`, `videoSubscribeSuccess`), затем `notifications/handleResponse` (`notification`, `notificationStatus`, `notificationSnapshot`, `notificationSuccess`), затем `scenarios/handleResponse` (`scenarios`, `scenariosSuccess`), затем `statistics/handleResponse` (`statisticsConfig`, `statisticsConfigSuccess`, `statisticsQuery`/`statisticsEvents` по `reqId`, `statisticsInfo`), иначе `config/handleConfigResponse` (`config`, `schedules`; остальные ответы игнорируются).
 5. `type === 'post'`, `request === 'videoSnapshot'` → `video/handleSnapshot` (кадр `{ cameraId, title, image, mimeType, size, timestamp }`, хранится по `cameraId`); `request === 'notificationEvent'` (своего `dID`) → `notifications/handleEvent` (событие ON / сброс OFF).
 6. `type === 'post'` с `name === dID` → `config/handleValueUpdate`:
    - `{ room, item_name, item_value }` (NodeRED, мосты Modbus, данные датчиков) — обновляет элемент раздела `request` (`sensors`, `system`, `setpoints`, любой другой);
@@ -102,7 +102,7 @@
   - `NO_SESSION`, `TIMEOUT` — соединение не вошло; при наличии токена сначала `auth/resume` (успех → `config/refreshConfig`), выход только при отказе сервера; обрыв связи токен не трогает;
   - `TOKEN_REVOKED` — выход сразу;
   - `FORBIDDEN`, `DID_MISMATCH` — всплывающее сообщение.
-- Выход (`auth/redirectToLogin` → `auth/clearSession`): чистит `authSession`, `authData`, `roomKey`, `paramKey`, `deviceKey`, `setpointKey`, `clearKey`, `RESET_SESSION_DATA`, `config/RESET`, `video/RESET`, `notifications/RESET`, `scenarios/RESET`, закрывает dropdown, переводит на `/login`. Новые данные пользователя сбрасывать там же.
+- Выход (`auth/redirectToLogin` → `auth/clearSession`): чистит `authSession`, `authData`, `roomKey`, `paramKey`, `deviceKey`, `setpointKey`, `clearKey`, `RESET_SESSION_DATA`, `config/RESET`, `video/RESET`, `notifications/RESET`, `scenarios/RESET`, `statistics/RESET`, закрывает dropdown, переводит на `/login`. Новые данные пользователя сбрасывать там же.
 - Права на клиенте — только UX: проверяет сервер.
 
 ## Store
@@ -120,6 +120,7 @@
 | `/scenarios` | `Scenarios` | `ScenarioList` | `requiredLevel: 2`, `title: 'Сценарии'` |
 | `/scenarios/new?template=<ключ>` | `ScenarioNew` | `ScenarioEditor` (`template`) | `requiredLevel: 2` |
 | `/scenarios/:id` | `ScenarioEditor` | `ScenarioEditor` (`scenarioId`) | `requiredLevel: 2` |
+| `/statistics?series=<ключ,…>&period=<day…>` | `Statistics` | `StatisticsScreen` | `requiredLevel: 1`, `title: 'Статистика'` |
 | `/users` | `Users` | `UserList` (уровень 3 — пользователи своего объекта, уровень 4 — всех объектов, с полем «Объект» и выбором объекта для нового: уровень, блокировка, сброс пароля, удаление, новый пользователь; `store/modules/users.js`) | `requiredLevel: 3`, `title: 'Пользователи'` |
 | `/profile` | `AppProfile` | `AppProfile` (учётная запись со сменой и сбросом пароля, объект, подключение — с уровня 2, Telegram, выход) | `requiredLevel: 1`, `title: 'Профиль'` |
 | `/preferences` | `AppSettings` | `AppSettings` (версия, тема фона, режим устройства) | `requiredLevel: 1`, `title: 'Настройки'` |
@@ -130,7 +131,7 @@
 
 - `navigationGuard`: `public` → пропуск (авторизованного с `/login` — на `/`); нет `requiresAuth` → пропуск; не авторизован → `localStorage.redirectPath` + `/login`; временный пароль (`auth/mustChangePassword`) → `redirectPath` + `/change-password` с любого маршрута, кроме самой смены (после смены — на `redirectPath`, по желанию из профиля — назад в `/profile`); `level` ниже максимального `requiredLevel` по matched → `/access-denied`.
 - `redirectPath` перед использованием проверяется (`AppLogin.safeRedirect`: начинается с `/`, не с `//`).
-- Меню шапки (`MainView.openMenu` → `App.onDropdownSelect`): `messages`, `profile`, `scenarios` (`/scenarios`, только уровень ≥ 2), `devices` и `users` (`/devices`, `/users`, уровень ≥ 3), `settings` (`/preferences`), `logout`. Пункт меню без обработчика не добавлять.
+- Меню шапки (`MainView.openMenu` → `App.onDropdownSelect`): `messages`, `profile`, `statistics` (`/statistics`, только при `statistics/enabled`), `scenarios` (`/scenarios`, только уровень ≥ 2), `devices` и `users` (`/devices`, `/users`, уровень ≥ 3), `settings` (`/preferences`), `logout`. Пункт меню без обработчика не добавлять.
 - Заголовок шапки `MainView` на дочерних экранах — `meta.title` маршрута (иначе «Настройки» / «Панель управления»).
 
 ## Конфигурация устройства
@@ -172,12 +173,18 @@
 - Модель — `utils/regulatorModel.js`: шаблоны (`fromTemplate`), черновик (`toEditor`/`fromEditor`), `validateDraft`, тексты (`describeRegulator`, `describeState`). Для влажности каналы называются иначе — только через `channelsFor(kind)` и `demandText(demand, kind)`. Формат совпадает с `services/regulatorStore.js`.
 - Экраны: `RegulatorList` (`/regulators`), `RegulatorEditor` + `RegulatorChannel` (`/regulators/new`, `/regulators/:id`); строка 🎯 состояния — под комнатой в `MainBody` (опрос `requestState` раз в 60 с).
 
+## Статистика (подробно — `server/docs/statistics.md`)
+- Модуль включается на сервере (`STATISTICS_ENABLED`); сервер сообщает об этом в `loginSuccess.features` → `service/SET_FEATURES`, геттер `statistics/enabled`. Выключено — нет пункта меню «Статистика», вкладки «Статистика» в настройках карточки и кнопок «📈 График»: всё новое про статистику показывать только при `statistics/enabled`.
+- `store/modules/statistics.js`: `config` (`<dID>_statistics.json`), `settings`, `notes`, `info`; `query`/`events` — запрос с `reqId`, ответ находится по нему; `save` — цепочка правок (`statisticsConfigSuccess` / `statisticsConfigError`). Просмотр — уровень 1, что записывать — уровень 2.
+- Модель — `utils/statisticsModel.js` (ключи серий `room|item` и `reg|<id>|measured|setpoint|demand`, панели по единицам, шкалы, тексты правил и событий); формат правил совпадает с `services/statisticsConfig.js`. Условие записи — тот же `ScenarioCondition` (`cleanCondition`, `validateCondition` из `scenarioModel.js`).
+- График — свой SVG-компонент `StatisticsChart` без библиотек (uPlot не ставится: ошибка npm). Цвета серий — классы `stat-color-1…8` в `mainStyle.css` (раздел «6.3б»), порядок цветов постоянный: цвет следует за серией, одна ось Y на панель.
+
 ## ИК-коды (подробно — `nodeRed/README.md`, раздел 3.3)
 - Коды хранит Node-RED (`ir_codes.json`, по id устройства); клиент видит только имена. `store/modules/devices.js`: `irAction({ action: list | learn | cancel | send | delete, device, code })` → `post/devicesIr`; ответы приходят сами (`response/devicesIr` → `devices/ir`), ошибка отправки — `devicesIrError` → `devices/irError`.
 - Экран `DeviceIr` (`/devices/:id/ir`, уровень 3): коды по точкам (`manifest.devices[].points[].ir`) и выученные без точки; при уходе во время ожидания — `cancel`. Кнопка «ИК-коды» в `DeviceList` — только у устройств с `ir: true`.
 
 ## localStorage
-`authSession`, `roomKey`, `paramKey`, `deviceKey`, `setpointKey`, `clearKey` (чистятся при выходе); `redirectPath`; `mainViewTab`, `typeSettingsKey` (`schedules` | `statistics`), `notificationsRead:<dID>` (`{ id: eventId }` — прочитанные уведомления, при выходе не чистится: принадлежит dID), `deviceMode`, `appearance` (`{ theme, color }`) — настройки интерфейса, при выходе не чистятся; `authData`, `mobile_navigation` — устаревшие, только удаляются.
+`authSession`, `roomKey`, `paramKey`, `deviceKey`, `setpointKey`, `clearKey` (чистятся при выходе); `redirectPath`; `mainViewTab`, `typeSettingsKey` (`schedules` | `statistics` — вкладка правила записи), `notificationsRead:<dID>` (`{ id: eventId }` — прочитанные уведомления, при выходе не чистится: принадлежит dID), `deviceMode`, `appearance` (`{ theme, color }`) — настройки интерфейса, при выходе не чистятся; `authData`, `mobile_navigation` — устаревшие, только удаляются.
 
 ## Стили (`assets/mainStyle.css`)
 - Секции: переменные · база · каркас · главный экран · иконки · экран уставки · popup/dropdown · формы · настройки · медиа-запросы · LEGACY. Новый стиль — в свою секцию; `@media` — только в секции медиа-запросов, порядок брейкпоинтов важен.

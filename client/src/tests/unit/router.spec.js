@@ -27,7 +27,7 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names.sort()).toEqual(
-      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceIr', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'Modes', 'RegulatorEditor', 'RegulatorNew', 'Regulators', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'TelegramMenu', 'Users'].sort(),
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceIr', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'Modes', 'RegulatorEditor', 'RegulatorNew', 'Regulators', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'Statistics', 'TelegramMenu', 'Users'].sort(),
     );
   });
 
@@ -99,7 +99,7 @@ describe('Главный экран — дочерние маршруты', () =
   const shell = () => routesArray.find(r => r.path === '/');
 
   test('дочерние маршруты: Home, DashboardSettings, сценарии, устройства, сообщения, профиль, AppSettings', () => {
-    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'Regulators', 'RegulatorNew', 'RegulatorEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'DeviceIr', 'Users', 'TelegramMenu', 'Messages', 'AppProfile', 'AppSettings']);
+    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'Regulators', 'RegulatorNew', 'RegulatorEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'DeviceIr', 'Users', 'TelegramMenu', 'Statistics', 'Messages', 'AppProfile', 'AppSettings']);
   });
 
   test('профиль и настройки — внутри основного каркаса, заголовок шапки из meta.title', () => {

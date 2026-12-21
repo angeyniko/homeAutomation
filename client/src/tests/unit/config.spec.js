@@ -91,12 +91,6 @@ describe('Vuex config module', () => {
       expect(state.schedules['device123']).toEqual(config);
     });
 
-    it('SET_STATISTIC сохраняет статистику по dID', () => {
-      const config = { room1: { temp: [{ id: 1 }] } };
-      configModule.mutations.SET_STATISTIC(state, { name: 'device123', config });
-      expect(state.statistics['device123']).toEqual(config);
-    });
-
     it('SET_LOADING обновляет loading', () => {
       configModule.mutations.SET_LOADING(state, true);
       expect(state.loading).toBe(true);
@@ -346,19 +340,6 @@ describe('Vuex config module', () => {
       });
     });
 
-    it('handleConfigResponse type=statistics: коммитит SET_STATISTIC', async () => {
-      const response = {
-        name: 'device123',
-        request: 'statistics',
-        payload: { room1: { temp: [] } },
-      };
-      await configModule.actions.handleConfigResponse(context, response);
-      expect(context.commit).toHaveBeenCalledWith('SET_STATISTIC', {
-        name: 'device123',
-        config: response.payload,
-      });
-    });
-
     it('handleConfigResponse: бросает ошибку при невалидном ответе (нет dID)', async () => {
       await expect(
         configModule.actions.handleConfigResponse(context, { name: null, payload: {}, request: 'config' })
@@ -472,20 +453,6 @@ describe('Vuex config module', () => {
           id:     1,
           title:  'value',
           value:  22,
-        });
-      });
-
-      it('type=statistics: коммитит UPDATE_STATISTIC_VALUE', async () => {
-        await configModule.actions.handleValueUpdate(context, {
-          dID: 'device123', payload: {}, type: 'statistics',
-        });
-        expect(context.commit).toHaveBeenCalledWith('UPDATE_STATISTIC_VALUE', {
-          dID:   'device123',
-          room:  'room1',
-          param: 'temp',
-          id:    1,
-          title: 'value',
-          value: 22,
         });
       });
 
@@ -642,11 +609,16 @@ describe('Vuex config module: handleServerError', () => {
 
   it.each([
     ['addScheduleError', 'schedules'],
-    ['updateStatisticsError', 'statistics'],
   ])('%s перезапрашивает список %s', async (request, configType) => {
     const dispatch = await run({ type: 'error', request, name: 'igumen', payload: { message: 'x' } });
     expect(dispatch).toHaveBeenCalledWith('settingsConfig/requestToServer', { configType }, { root: true });
     expect(dispatch).not.toHaveBeenCalledWith('websocket/send', expect.anything(), { root: true });
+  });
+
+  it('statisticsConfigError и statisticsQueryError: передаются модулю статистики', async () => {
+    const dispatch = await run({ type: 'error', request: 'statisticsQueryError', name: 'igumen', payload: { message: 'Не выбраны параметры' } });
+    expect(dispatch).toHaveBeenCalledWith('statistics/handleError', { request: 'statisticsQueryError', payload: { message: 'Не выбраны параметры' } }, { root: true });
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it('scenariosError: передаётся модулю сценариев, без всплывающего окна и перезапроса config', async () => {

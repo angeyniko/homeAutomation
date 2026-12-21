@@ -1,6 +1,7 @@
 // store/modules/service.js
 // Демонстрационный период и техническое обслуживание. Данные приходят в loginSuccess:
 //   service: { now, demo: { endsAt } | null, maintenance: { dueAt, url } | null, serverVersion, passwordMinLength } — время в мс.
+//   features: { statistics } — модули, включённые на сервере (conf.env): выключенное приложение не показывает.
 // serverVersion — версия сервера: «Настройки» сравнивают её с версией приложения (должны совпадать).
 // Демо закончилось  → информационный попап при каждом нажатии (действие не блокируется).
 // Наступила дата ТО → попап со ссылкой раз в месяц; отметка — в localStorage, когда пользователь его закрыл.
@@ -55,6 +56,7 @@ export default {
     ack: null, // { key, dueAt, shownAt } — на случай недоступного localStorage
     serverVersion: null,
     passwordMinLength: 8,  // AUTH_MIN_PASSWORD_LEN сервера (приходит в loginSuccess.service)
+    features: { statistics: false },
   }),
 
   mutations: {
@@ -69,12 +71,16 @@ export default {
       const minLen = Number(info?.passwordMinLength);
       state.passwordMinLength = Number.isInteger(minLen) && minLen >= 1 && minLen <= 72 ? minLen : 8;
     },
+    SET_FEATURES(state, features) {
+      state.features = { statistics: features?.statistics === true };
+    },
     SET_ACK(state, ack) { state.ack = ack; },
     RESET(state) {
       state.demo = null;
       state.maintenance = null;
       state.clockOffset = 0;
       state.serverVersion = null;
+      state.features = { statistics: false };
     },
   },
 
@@ -129,5 +135,6 @@ export default {
     maintenance: (state) => state.maintenance,
     serverVersion: (state) => state.serverVersion,
     passwordMinLength: (state) => state.passwordMinLength,
+    features: (state) => state.features,
   },
 };

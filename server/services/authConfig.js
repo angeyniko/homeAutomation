@@ -62,7 +62,10 @@ const REQUIRED_LEVEL = {
   get: {
     _default: 1,
     config: 1,
-    statistics: 1,
+    statisticsConfig: 1, // статистика: что записывается и сохранённые графики — видят все
+    statisticsQuery: 1,  // данные графика
+    statisticsEvents: 1, // журнал событий
+    statisticsInfo: 1,   // размер и серии
     schedules: 2,
     scenarios: 2,
     scenariosState: 2,
@@ -99,9 +102,7 @@ const REQUIRED_LEVEL = {
     notification: 2,
     scenarios: 2,
     regulators: 3,     // регуляторы управляют отоплением и охлаждением — настраивает администратор объекта
-    addstatistics: 2,
-    delstatistics: 2,
-    updatestatistics: 2,
+    statisticsConfig: 2, // что записывать (параметры, регуляторы, события), сохранённые графики
     createUser: 3,
     linkUserToDataSource: 4, // перенос пользователя в другой объект — только администратор системы
     userConfigRequest: 3,
@@ -165,6 +166,8 @@ module.exports = {
     'notification', 'scenarios',
     // Регуляторы рассылает regulatorService (Vue объекта), выполняет сервер
     'regulators',
+    // Настройки статистики рассылает statisticsService (Vue объекта)
+    'statisticsConfig',
     // Режимы рассылает modeService (всем Vue объекта и Node-RED)
     'modes',
     // Настройки камер при движении рассылает cameraAlertService (каждой сессии — её камеры)

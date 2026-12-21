@@ -6,18 +6,19 @@ import { USER_ERRORS } from './users';
 
 const LIMITS = {
   schedules: parseInt(process.env.VUE_APP_LIM_SCHEDULE_ITEM, 10) || 8,
-  statistics: parseInt(process.env.VUE_APP_LIM_STATISTIC_ITEM, 10) || 1,
 };
 
 // Допустимые значения typeSettingsKey. Раньше по умолчанию использовалось
 // 'schedule' (без «s») — оно не совпадало ни с одним ключом экрана настроек,
-// и экран открывался пустым.
+// и экран открывался пустым. 'statistics' — вкладка «Статистика» (её данные — модуль statistics).
 const SETTINGS_TYPES = ['schedules', 'statistics'];
 const normalizeSettingsType = (t) => (SETTINGS_TYPES.includes(t) ? t : 'schedules');
+// Списки настроек, которые хранит этот модуль (запрос, перезапрос после ошибки, лимит)
+const LIST_TYPES = ['schedules'];
 
 const CONFIG_TIMEOUT = 10000;
 // Ошибки get-запросов данных: после них данные не перезапрашиваются
-const GET_ERRORS = new Set(['configError', ...SETTINGS_TYPES.map((t) => `${t}Error`)]);
+const GET_ERRORS = new Set(['configError', 'schedulesError']);
 // 'common' — общие настройки (вкладка «Общие настройки»), не комната
 const SERVICE_ROOM_KEYS = new Set(['init', 'newConfigID', 'password', 'common']);
 const ROOM_EXCLUDED_SECTIONS = ['init', 'id', 'group', 'title', 'setpoints', '_meta'];
@@ -102,7 +103,6 @@ export default {
     configs: {},        // конфигурация по dID (со своими названиями параметров — paramTitles)
     paramTitles: {},    // свои названия параметров по dID: { "<room>|<section>|<item>": title }
     schedules: {},      // расписания по dID
-    statistics: {},     // аналитика по dID
     allRooms: [],
     allParams: [],
     allDevices: [],
@@ -125,7 +125,6 @@ export default {
       if (state.configs[dID]) overlayTitles(state.configs[dID], state.paramTitles[dID]);
     },
     SET_SCHEDULE(state, { name, config }) { state.schedules[name] = config; },
-    SET_STATISTIC(state, { name, config }) { state.statistics[name] = config; },
 
     SET_ALL_ROOMS(state, rooms) { state.allRooms = rooms; },
     SET_ALL_PARAMS(state, params) { state.allParams = params; },
@@ -137,7 +136,6 @@ export default {
       state.configs = {};
       state.paramTitles = {};
       state.schedules = {};
-      state.statistics = {};
       state.allRooms = [];
       state.allParams = [];
       state.allDevices = [];
@@ -189,11 +187,6 @@ export default {
     UPDATE_SCHEDULE_VALUE(state, args) {
       if (!patchListItem(state.schedules, args)) {
         logger.dev('[config] - UPDATE_SCHEDULE_VALUE - элемент не найден', args);
-      }
-    },
-    UPDATE_STATISTIC_VALUE(state, args) {
-      if (!patchListItem(state.statistics, args)) {
-        logger.dev('[config] - UPDATE_STATISTIC_VALUE - элемент не найден', args);
       }
     },
 
@@ -336,9 +329,10 @@ export default {
       if (!dID) return;
       try {
         await dispatch('websocket/send', { type: 'get', request: 'config', name: dID }, { root: true });
-        for (const configType of SETTINGS_TYPES) {
+        for (const configType of LIST_TYPES) {
           await dispatch('settingsConfig/requestToServer', { configType }, { root: true });
         }
+        await dispatch('statistics/request', null, { root: true });
       } catch (error) {
         logger.error('[config] - refreshConfig:', error.message);
       }
@@ -369,7 +363,6 @@ export default {
           return 'success';
         }
         if (type === 'schedules') commit('SET_SCHEDULE', { name: dID, config });
-        else if (type === 'statistics') commit('SET_STATISTIC', { name: dID, config });
       } catch (error) {
         logger.error('[config] - handleConfigResponse:', error);
         throw error;
@@ -415,6 +408,10 @@ export default {
         await dispatch('paramTitles/handleError', response.payload || {}, { root: true });
         return;
       }
+      if (/^statistics[A-Za-z]*Error$/.test(request)) {
+        await dispatch('statistics/handleError', { request, payload: response.payload || {} }, { root: true });
+        return;
+      }
       if (request === 'regulatorsError') {
         await dispatch('regulators/handleError', response.payload || {}, { root: true });
         return;
@@ -453,7 +450,7 @@ export default {
       if (GET_ERRORS.has(request)) return;
 
       const lower = request.toLowerCase();
-      const listType = SETTINGS_TYPES.find((t) => lower.includes(t.slice(0, -1)));
+      const listType = LIST_TYPES.find((t) => lower.includes(t.slice(0, -1)));
       try {
         if (listType) {
           await dispatch('settingsConfig/requestToServer', { configType: listType }, { root: true });
@@ -587,7 +584,6 @@ export default {
         value: sp.value,
       };
       if (type === 'schedules') commit('UPDATE_SCHEDULE_VALUE', { ...listArgs, config: sp.config });
-      else if (type === 'statistics') commit('UPDATE_STATISTIC_VALUE', listArgs);
     },
 
     async ensureConfig({ dispatch }, dID) {
@@ -670,7 +666,7 @@ export default {
 
     checkLimitBeforeAdd({ rootState, rootGetters }, configType) {
       const denied = { allowed: false, limit: 0, current: 0 };
-      if (!SETTINGS_TYPES.includes(configType)) return denied;
+      if (!LIST_TYPES.includes(configType)) return denied;
 
       const settingsData = rootGetters['getSetpointsManager']?.settingsData;
       if (!settingsData) return denied;
@@ -698,7 +694,7 @@ export default {
       return key.slice(1).replace(/\d+$/, '');
     },
     getConfig: (state) => (name) => state.configs[name] || {},
-    // Список элементов настроек: configName = 'schedules' | 'statistics'
+    // Список элементов настроек: configName = 'schedules'
     getConfigList: (state) => (configName, dID) => state[configName]?.[dID],
     isLoading: (state) => state.loading,
     error: (state) => state.error,

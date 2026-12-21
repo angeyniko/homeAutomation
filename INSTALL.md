@@ -127,7 +127,7 @@ sudo chown mosquitto: /serve/mosquitto
 
 ## 3. Node.js
 
-Нужна версия 20 или новее; рекомендуется текущая LTS (24). Пакет NodeSource ставит `node` в `/usr/bin`:
+Нужна версия 20 или новее, для статистики (`STATISTICS_ENABLED=true`) — 22.13 или новее; рекомендуется текущая LTS (24). Пакет NodeSource ставит `node` в `/usr/bin`:
 
 ```sh
 curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
@@ -638,6 +638,22 @@ overlayroot — на диске `/serve`), файл создаётся при п
 Останавливать сервер штатно (`sudo systemctl stop server-myhome`) — тогда файл записывается перед выходом.
 Проверка: при старте в журнале `значения датчиков пишутся в config-файлы раз в 180 с`.
 
+**Статистика (после 0.0.4.0).** Графики и журнал событий — меню приложения «Статистика» (просмотр — уровень 1,
+что записывать — уровень 2) и `/chart` в Telegram. По умолчанию **выключена**; включить — `STATISTICS_ENABLED=true`
+в `conf.env` сервера и перезапуск. Нужен Node.js 22.13+ (раздел 3). Новые пакеты сервера ставит `npm ci` из строки
+«Сервер» выше. Остальные переменные можно не добавлять — значения по умолчанию:
+
+| Параметр | По умолчанию | Зачем |
+|---|---|---|
+| `STATISTICS_DIR` | `.configData/statistics` | файлы `<dID>.sqlite` (на `/serve`, не на overlayroot) |
+| `STATISTICS_FLUSH_SEC` | `180` | как часто накопленное пишется на диск (15…3600 с) |
+| `STATISTICS_RAW_DAYS`, `STATISTICS_5M_DAYS`, `STATISTICS_1H_DAYS`, `STATISTICS_EVENTS_DAYS` | `30`, `365`, `1825`, `365` | сроки хранения: все значения, свёртки по 5 мин и по часу, события |
+| `STATISTICS_MAX_MB` | `500` | предел всех файлов; больше — удаляется самое старое (`0` — без предела) |
+
+Настройки прежней «Аналитики» (`.configData/<dID>_statistics.json`) переводятся сами; старых записанных значений не
+было — графики начинаются с момента включения. Проверка: при старте в журнале `[statistics] - статистика
+включена: …`; в приложении появляется пункт меню «Статистика». Описание — [server/docs/statistics.md](server/docs/statistics.md).
+
 ---
 
 ## 12. Резервные копии
@@ -649,6 +665,9 @@ sudo tar -czf /serve/backup-$(date +%F).tgz --exclude=node_modules -C /serve \
   homeAutomation/server/conf.env homeAutomation/server/data homeAutomation/server/.configData \
   nodered zigbee2mqtt/data
 ```
+
+Статистика (`.configData/statistics/`, если включена) попадает в копию вместе с `.configData`; чтобы файлы
+SQLite были целыми, делайте копию при остановленном сервере (`sudo systemctl stop server-myhome`).
 
 Важнее всего: `server/data/` (пользователи и ключ шифрования — без ключа файл пользователей не прочитать),
 `zigbee2mqtt/data/` (сеть Zigbee — без неё все устройства придётся подключать заново), `nodered/devices.json`.

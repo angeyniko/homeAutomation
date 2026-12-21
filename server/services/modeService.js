@@ -11,6 +11,7 @@
 const WebSocket = require('ws');
 const logger = require('./logger.js');
 const modes = require('./modeStore.js');
+const bus = require('./eventBus.js');
 
 const SOURCE_TEXT = { app: 'приложение', telegram: 'Telegram', cli: 'консоль', default: 'по умолчанию' };
 
@@ -84,6 +85,7 @@ function createModeService({ store, wsManager, auth, userStore = null, getTelegr
       logger.logErrorMessage(`[modeService] - onChange ${dID}: ${e.message}`);
     }
     const text = modes.describeChange({ ...request, off }, state.active);
+    bus.emit('modes', { dID, active: state.active, text, actor: actor?.username || null, source });
     logger.logInfoMessage(
       `[modeService] - ${dID}: ${text}; активны: ${state.active.join(', ') || '—'} ` +
       `(${actor?.username || '—'}, ${SOURCE_TEXT[source] || source}), Node-RED: ${delivered}`

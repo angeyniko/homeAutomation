@@ -158,7 +158,7 @@ export default {
 
   data() {
     return {
-      request: null,          // 'setpoints' | 'schedules' | 'statistics'
+      request: null,          // 'setpoints' | 'schedules'
       valueTitle: 'value',    // какое поле правится: 'value' | 'startTime' | 'endTime' | 'frequency' | …
       setpoint: null,
       screenData: {},
@@ -377,6 +377,8 @@ export default {
         items: [
           { label: this.unreadMessages ? `Сообщения (${this.unreadMessages})` : 'Сообщения', action: 'messages' },
           { label: 'Профиль',   action: 'profile'  },
+          // Статистика — если включена на сервере (STATISTICS_ENABLED, приходит при входе)
+          ...(this.$store.getters['statistics/enabled'] ? [{ label: 'Статистика', action: 'statistics' }] : []),
           // Сценарии — настройка (уровень 2), как и маршрут /scenarios
           ...(this.level >= 2 ? [{ label: 'Сценарии', action: 'scenarios' }] : []),
           // Регулирование (уставки → устройства): смотреть — уровень 2, настраивать — 3
@@ -481,17 +483,6 @@ export default {
                 time: nowMoscow(),
               };
             }
-            break;
-          }
-
-          case 'statistics': {
-            newValue = value;
-            payload = {
-              room: roomKey,
-              param: settingsData.payload.param,
-              value: newValue,
-              time: nowMoscow(),
-            };
             break;
           }
 

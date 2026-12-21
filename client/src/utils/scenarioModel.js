@@ -215,6 +215,14 @@ function checkActions(list, errs) {
   }
 }
 
+// Отдельное условие (статистика: «записывать, пока…»): чистка и проверка как у сценария
+export const cleanCondition = (n) => cleanNode(n);
+export function validateCondition(n) {
+  const errs = [];
+  checkNode(n, 1, errs);
+  return errs[0] || '';
+}
+
 // Текст первой ошибки или ''
 export function validateDraft(d) {
   const errs = [];

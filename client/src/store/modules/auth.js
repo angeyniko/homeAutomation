@@ -136,6 +136,7 @@ export default {
         token, user: userData, dID, level: userlevel, mustChangePassword,
       });
       commit('service/SET', payload.service, { root: true }); // демо-период и ТО
+      commit('service/SET_FEATURES', payload.features, { root: true }); // модули сервера (статистика)
       dispatch('scheduleRefresh');
       return userData;
     },
@@ -306,6 +307,7 @@ export default {
       commit('paramTitles/RESET', null, { root: true });
       commit('telegramMenu/RESET', null, { root: true });
       commit('regulators/RESET', null, { root: true });
+      commit('statistics/RESET', null, { root: true });
       commit('messages/RESET', null, { root: true });
       commit('devices/RESET', null, { root: true });
       commit('users/RESET', null, { root: true });

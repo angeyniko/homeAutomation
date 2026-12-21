@@ -270,6 +270,12 @@ describe('handleAuth: профиль и Telegram', () => {
     expect(sent('loginSuccess')[5].service).toEqual({ now: expect.any(Number), demo: null, maintenance: null, serverVersion: require('../../package.json').appVersion, passwordMinLength: 8 });
   });
 
+  test('login отдаёт включённые модули сервера (features): статистика по умолчанию выключена', async () => {
+    auth.loginUser.mockResolvedValue({ token: 't', username: 'ivan', userlevel: 1, dID: 'd1' });
+    await run('login', {});
+    expect(sent('loginSuccess')[5].features).toEqual({ statistics: false });
+  });
+
   test('telegramLinkCode: Telegram выключен', async () => {
     telegramService.get.mockReturnValue(null);
     await run('telegramLinkCode');
@@ -516,3 +522,17 @@ describe('свои названия параметров', () => {
   });
 });
 
+
+describe('статистика выключена (STATISTICS_ENABLED не задан)', () => {
+  test.each(['statisticsConfig', 'statisticsQuery', 'statisticsEvents', 'statisticsInfo'])('get/%s — ошибка STATISTICS_DISABLED', async (request) => {
+    await handleGet('c1', { type: 'get', request, name: 'd1', payload: {} });
+    expect(sent(`${request}Error`)[5]).toMatchObject({ code: 'STATISTICS_DISABLED', message: expect.stringContaining('выключена') });
+  });
+
+  test('post/statisticsConfig — ошибка с кодом, модуль не загружается', async () => {
+    const r = await post('statisticsConfig', { action: 'param', configData: {} });
+    expect(sent('statisticsConfigError')[5]).toMatchObject({ code: 'STATISTICS_DISABLED', action: 'param' });
+    expect(r).toMatchObject({ ok: false, code: 'STATISTICS_DISABLED' });
+    expect(Object.keys(require.cache).some((k) => k.endsWith('statisticsService.js'))).toBe(false);
+  });
+});

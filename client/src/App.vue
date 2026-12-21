@@ -156,6 +156,9 @@ export default {
         case 'messages':
           this.$router.push('/messages');
           break;
+        case 'statistics':
+          this.$router.push('/statistics');
+          break;
         case 'devices':
           this.$router.push('/devices');
           break;

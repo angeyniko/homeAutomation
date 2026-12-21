@@ -1,6 +1,7 @@
 // store/modules/settingsConfig.js
-// Работа с конфигурацией расписаний / аналитики.
-// Сами данные хранятся в модуле config (state.config.schedules|statistics).
+// Работа с конфигурацией расписаний.
+// Сами данные хранятся в модуле config (state.config.schedules).
+// Статистика — отдельный модуль store/modules/statistics.js (docs/statistics.md).
 // Уведомления — отдельный модуль store/modules/notifications.js (docs/notifications.md).
 import logger from './logger';
 import { applyTimePart, parseTimeString, buildTimeString } from '@/utils/timeFieldEditor';
@@ -9,7 +10,7 @@ import {
   checkTimeOverlap as checkTimeOverlapUtil,
 } from '@/utils/checkOverlap';
 
-const CONFIG_TYPES = ['schedules', 'statistics'];
+const CONFIG_TYPES = ['schedules'];
 
 function currentSelection(rootGetters) {
   const settingsData = rootGetters['getSetpointsManager']?.settingsData;
@@ -28,7 +29,6 @@ export default {
     loading: false,
     error: null,
     permitSchedule: false,
-    permitStatistics: false,
   }),
 
   mutations: {
@@ -38,7 +38,6 @@ export default {
       if (error) logger.error('[settingsConfig] - SET_ERROR:', error);
     },
     SET_PERMIT_SCHEDULE(state, value) { state.permitSchedule = value; },
-    SET_PERMIT_STATISTICS(state, value) { state.permitStatistics = value; },
   },
 
   actions: {
@@ -277,7 +276,6 @@ export default {
 
   getters: {
     getPermitSchedule: (state) => state.permitSchedule,
-    getPermitStatistics: (state) => state.permitStatistics,
     isLoading: (state) => state.loading,
     error: (state) => state.error,
   },

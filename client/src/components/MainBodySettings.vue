@@ -3,7 +3,7 @@
   <div>
     <div class="mainBodySettings">
       <div class="mainBodySettings-header">
-        <button class="mainBodySettings-header-button" @click="addNewItem">
+        <button v-if="title !== 'statistics'" class="mainBodySettings-header-button" @click="addNewItem">
           <svg class="icon-settings add" viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
             <circle id="add-bg" cx="44" cy="44" r="42" fill="#34B534"/>
             <circle cx="44" cy="44" r="42" stroke="#34B534" stroke-width="4"/>
@@ -52,23 +52,24 @@
         <p>Расписания для этого параметра не настроены.</p>
       </div>
 
-      <div v-if="selectedTitle === 'Аналитика'">
-        <div v-if="statistics.length > 0" class="statistics-list">
-          <MainBodyStatistic
-            v-for="(statistic, index) in statistics"
-            :key="statistic.id || `statistic-${index}`"
-            :statisticData="statistic"
-            :statisticUnit="unit"
-            :activeSelection="activeSelection"
-            class="schedule-item"
-            @getDataStatisticItem="checkDataStatisticItem"
-            @delete-statistic="handleDeleteConfigItem(statistic.id, 'statistics')"
-            @field-selected="handleFieldSelected"
-          />
-        </div>
-        <div v-if="statistics.length === 0" class="schedule-item">
-          <p>Отсутствует Аналитика для выбранного параметра.</p>
-        </div>
+      <!-- Статистика (только при STATISTICS_ENABLED на сервере): как записывать параметр и его уставку -->
+      <div v-if="title === 'statistics'" class="stat-card-panel" data-test="statistics-panel">
+        <StatisticsParamForm
+          v-for="t in statTargets"
+          :key="t.key"
+          :room="t.room"
+          :item="t.item"
+          :title="t.name"
+          :unit="t.unit"
+          :request="t.request"
+          :rule="statRuleOf(t.room, t.item)"
+          :options="statPoints"
+          :can-edit="level >= 2"
+        />
+        <button type="button" class="notification-add" :disabled="!statChartSeries.length" data-test="open-chart" @click="openChart">
+          📈 График
+        </button>
+        <p v-if="!statChartSeries.length" class="notification-hint">График появится, когда параметр начнёт записываться.</p>
       </div>
 
       <div>
@@ -82,22 +83,24 @@
 import logger from '../store/modules/logger.js';
 import { mapMutations, mapGetters, mapActions } from 'vuex';
 import MainBodySchedule from './MainBodySchedule.vue';
-import MainBodyStatistic from './MainBodyStatistic.vue';
+import StatisticsParamForm from './StatisticsParamForm.vue';
 import { nowMoscow, createTimePoint } from '@/utils/timeUtils';
+import { pointOptions } from '@/utils/scenarioModel';
+import { setpointKeyOf } from '@/utils/statisticsModel';
 
-// Уведомления настраиваются с плашки параметра (NotificationScreen.vue), не здесь
+// Уведомления настраиваются с плашки параметра (NotificationScreen.vue), не здесь.
+// «Статистика» — только если включена на сервере (features.statistics); её записывает сервер
+// (docs/statistics.md), список элементов, как у расписаний, ей не нужен.
 const TYPES = ['schedules', 'statistics'];
 const TYPE_TITLES = {
   schedules: 'Расписание',
-  statistics: 'Аналитика',
+  statistics: 'Статистика',
 };
 const LIMIT_TEXT = {
   schedules: 'расписания',
-  statistics: 'аналитики',
 };
 const CREATED_TEXT = {
   schedules: 'Расписание успешно создано',
-  statistics: 'Аналитика успешно создана',
 };
 
 export default {
@@ -109,7 +112,7 @@ export default {
     },
   },
 
-  components: { MainBodySchedule, MainBodyStatistic },
+  components: { MainBodySchedule, StatisticsParamForm },
 
   props: {
     setting_Type: { type: String, required: true },
@@ -120,13 +123,10 @@ export default {
   data() {
     return {
       activeSelection: null,
-      availableTitles: TYPES,
-      typeToTitleMap: TYPE_TITLES,
       // Источник истины — параметр маршрута. Раньше значение бралось из localStorage
       // (и из this.typeSettingsKey, недоступного в data()).
       title: TYPES.includes(this.setting_Type) ? this.setting_Type : 'schedules',
       schedules: [],
-      statistics: [],
       // Элементы, удаление которых отложено до закрытия экрана:
       // { configName, room, param, id }
       pendingDeletes: [],
@@ -136,9 +136,36 @@ export default {
   },
 
   computed: {
-    ...mapGetters(['getSetpointsManager', 'dID']),
-    ...mapGetters('sortParams', ['getUnit']),
+    ...mapGetters(['getSetpointsManager', 'dID', 'level']),
+    ...mapGetters('sortParams', ['getUnit', 'getSensorTitle']),
+    ...mapGetters('config', ['getConfig']),
+    ...mapGetters('statistics', { statEnabled: 'enabled', statRuleOf: 'ruleOf' }),
 
+    availableTitles() {
+      return this.statEnabled ? TYPES : TYPES.filter((t) => t !== 'statistics');
+    },
+    typeToTitleMap() {
+      return Object.fromEntries(this.availableTitles.map((t) => [t, TYPE_TITLES[t]]));
+    },
+    // Статистика: параметр карточки и его уставка (dTemp01 → sTemp01), если она есть
+    statPoints() {
+      return pointOptions(this.getConfig(this.dID) || {}, { titleOf: this.getSensorTitle, unitOf: this.getUnit });
+    },
+    statTargets() {
+      const room = this.payloadRoom;
+      const param = this.payloadParam;
+      if (!room || !param) return [];
+      const list = [];
+      const p = this.statPoints.find((x) => x.room === room && x.item === param);
+      list.push({ key: `${room}|${param}`, room, item: param, request: '', unit: p?.unit || this.unit, name: p ? `${p.roomTitle} · ${p.title}` : param });
+      const sk = setpointKeyOf(param);
+      const sp = this.statPoints.find((x) => x.room === room && x.item === sk && x.section === 'setpoints');
+      if (sp && sk !== param) list.push({ key: `${room}|${sk}`, room, item: sk, request: 'setpoints', unit: sp.unit || this.unit, name: `${sp.roomTitle} · ${sp.title}` });
+      return list;
+    },
+    statChartSeries() {
+      return this.statTargets.filter((t) => this.statRuleOf(t.room, t.item)).map((t) => t.key);
+    },
     settingsData() {
       return this.getSetpointsManager?.settingsData || null;
     },
@@ -152,7 +179,7 @@ export default {
       return this.payloadParam ? this.getUnit(this.payloadParam) : '';
     },
     selectedTitle() {
-      return this.typeToTitleMap[this.title];
+      return TYPE_TITLES[this.title];
     },
     otherTitles() {
       return Object.values(this.typeToTitleMap).filter((t) => t !== this.selectedTitle);
@@ -162,7 +189,7 @@ export default {
     // Раньше следили за ВСЕМ $store.state.config (deep) — это перезапускало
     // загрузку при каждом обновлении датчика, пришедшем по WebSocket.
     storeSlice() {
-      return this.$store.state.config?.[this.title]?.[this.dID];
+      return this.title === 'schedules' ? this.$store.state.config?.schedules?.[this.dID] : null;
     },
   },
 
@@ -182,12 +209,17 @@ export default {
       if (newVal === false) this.activeSelection = null;
     },
     setting_Type(newVal) {
-      if (TYPES.includes(newVal) && newVal !== this.title) this.title = newVal;
+      if (this.availableTitles.includes(newVal) && newVal !== this.title) this.title = newVal;
+    },
+    statEnabled(on) {
+      if (!on && this.title === 'statistics') this.title = 'schedules';
     },
   },
 
   created() {
+    if (this.title === 'statistics' && !this.statEnabled) this.title = 'schedules';
     this.initialize().catch((e) => logger.error('[MainBodySettings] initialize:', e));
+    if (this.statEnabled) this.$store.dispatch('statistics/request').catch((e) => logger.warn('[MainBodySettings] статистика:', e.message));
     this.setComponentParam();
   },
 
@@ -221,8 +253,8 @@ export default {
       this.emitToParent(action, event);
     },
 
-    checkDataStatisticItem(event) {
-      this.emitToParent(event.title === 'sensityRate' ? 'show' : 'hide', event);
+    openChart() {
+      this.$router.push({ path: '/statistics', query: { series: this.statChartSeries.join(',') } });
     },
 
     // ── Тип настроек ────────────────────────────────────────────────
@@ -252,6 +284,7 @@ export default {
     },
 
     async loadList(configName) {
+      if (configName !== 'schedules') return; // статистику записывает сервер — списка нет
       // Защита от гонки: ответы могут приходить не в порядке запросов
       const seq = ++this.loadSeq;
       try {
@@ -266,6 +299,7 @@ export default {
 
     // ── Добавление элементов ────────────────────────────────────────
     addNewItem() {
+      if (this.title !== 'schedules') return;
       if (!this.settingsData || !this.payloadRoom || !this.payloadParam) {
         this.showWarning('Сначала выберите комнату и параметр.');
         return;
@@ -315,25 +349,14 @@ export default {
       const now = nowMoscow();
       const base = { id, room, param, createdAt: now, updatedAt: now };
 
-      if (configName === 'schedules') {
-        return {
-          ...base,
-          startTime: time.startTime,
-          endTime: time.endTime,
-          value,
-          value_type: 'absolute',
-          unit: this.unit || '',
-          days: [1, 2, 3, 4, 5],
-        };
-      }
       return {
         ...base,
-        value: true,
-        setpoint: false,
-        devSetpoint: false,
-        changeSeason: false,
-        savePeriod: 0,
-        sensityRate: 0.5,
+        startTime: time.startTime,
+        endTime: time.endTime,
+        value,
+        value_type: 'absolute',
+        unit: this.unit || '',
+        days: [1, 2, 3, 4, 5],
       };
     },
 
@@ -352,11 +375,8 @@ export default {
       const param = this.payloadParam;
       const value = this.settingsData?.payload?.value ?? 0;
 
-      let time = null;
-      if (configName !== 'statistics') {
-        time = await this.generationTime(configName);
-        if (!time) return null;
-      }
+      const time = await this.generationTime(configName);
+      if (!time) return null;
 
       const item = this.buildItem(configName, {
         id: this.nextId(configName, room, param),
