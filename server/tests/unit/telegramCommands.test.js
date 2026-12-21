@@ -40,15 +40,20 @@ function fakeModes() {
   };
 }
 
-function setup({ users = [user()], items = ITEMS, modes = fakeModes(), config = CONFIG, exec = { ok: true, via: 'config' }, cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1 } = {}) {
+function setup({
+  users = [user()], items = ITEMS, modes = fakeModes(), config = CONFIG, exec = { ok: true, via: 'config' },
+  cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1, hidden = {}, clips = null, t = () => 1000000,
+} = {}) {
   let msgId = 0;
   const sent = [];
   const ui = {
     send: jest.fn(async (chatId, html, kb) => { sent.push({ html, kb }); return { message_id: ++msgId }; }),
     edit: jest.fn(async (chatId, id, html, kb) => { sent.push({ edit: id, html, kb }); return {}; }),
     photo: jest.fn(async () => ({})),
+    album: jest.fn(async () => ({})),
     answer: jest.fn(async () => true),
   };
+  const menuSettings = { get: jest.fn(async () => ({ hidden })) };
   const executeCommand = jest.fn(async () => exec);
   const saved = {};
   const cmds = createTelegramCommands({
@@ -60,12 +65,16 @@ function setup({ users = [user()], items = ITEMS, modes = fakeModes(), config = 
     requiredLevel: () => required,
     contextStore: { load: () => ({}), save: (d) => Object.assign(saved, d) },
     modes,
+    menuSettings,
+    clips,
+    now: t,
   });
   const last = () => sent.at(-1);
   const buttons = (m = last()) => (m.kb?.inline_keyboard || []).flat();
   const press = (data, messageId = msgId) => cmds.callback({ id: 'cb', data, message: { chat: { id: 42, type: 'private' }, message_id: messageId } }, users);
   const cmd = (name, arg = '') => cmds.command(42, name, arg, users);
-  return { cmds, ui, sent, last, buttons, press, cmd, executeCommand, saved, modes };
+  const say = (text) => cmds.text(42, text, users);
+  return { cmds, ui, sent, last, buttons, press, cmd, say, executeCommand, saved, modes, menuSettings };
 }
 
 describe('/object', () => {
@@ -91,41 +100,144 @@ describe('/object', () => {
 });
 
 describe('/info', () => {
-  test('без аргумента — кнопки: всё, комнаты, параметры, камеры', async () => {
-    const { cmd, buttons } = setup();
+  const RENAMED = { ...CONFIG, room02: { ...CONFIG.room02, _meta: { 'sensors|dTemp02': { title: 'Температура Улица' } } } };
+
+  test('без аргумента: один раз — постоянная клавиатура, затем меню первого уровня', async () => {
+    const { cmd, sent, buttons } = setup();
     await cmd('info');
-    expect(buttons().map((b) => b.text)).toEqual(['📋 Всё', '🏠 Гостиная', '🏠 Спальня', 'Температура', 'Насос', '📷 Камеры']);
+    expect(sent[0].kb).toEqual({
+      keyboard: [[{ text: '📋 Всё' }, { text: '🏠 Комнаты' }, { text: '📊 Параметры' }]], is_persistent: true, resize_keyboard: true,
+    });
+    expect(sent[1].html).toBe('Объект <b>igumen</b>. Что показать?');
+    expect(buttons(sent[1]).map((b) => [b.text, b.callback_data])).toEqual([
+      ['📋 Всё', 'i:a'], ['🏠 Комнаты', 'i:R'], ['📊 Параметры', 'i:P'], ['📷 Камеры', 'i:C'],
+    ]);
+    await cmd('info');
+    expect(sent).toHaveLength(3); // клавиатура второй раз не отправляется
   });
 
-  test('комната: значения, уставка рядом, активное уведомление 🚨', async () => {
-    const { cmd, last } = setup();
+  test('подменю раскрываются в том же сообщении, «Назад» — к первому уровню', async () => {
+    const { cmd, press, ui, sent, buttons } = setup({ config: RENAMED });
+    await cmd('info');
+    const n = sent.length;
+    await press('i:R', 2);
+    expect(ui.edit).toHaveBeenLastCalledWith('42', 2, '🏠 <b>Комнаты</b> — выберите:', expect.anything());
+    expect(buttons().map((b) => b.callback_data)).toEqual(['i:r:room01', 'i:r:room02', 'i:m']);
+    await press('i:P', 2);
+    // группы — по внутреннему ключу: переименованная «Температура Улица» остаётся в «Температуре»
+    expect(buttons().map((b) => [b.text, b.callback_data])).toEqual([['🌡 Температура', 'i:k:dTemp'], ['⛲ Насос', 'i:k:aPump'], ['⬅ Назад', 'i:m']]);
+    await press('i:m', 2);
+    expect(ui.edit.mock.calls.at(-1)[2]).toBe('Объект <b>igumen</b>. Что показать?');
+    expect(sent.slice(n).every((m) => m.edit === 2)).toBe(true); // новых сообщений нет
+  });
+
+  test('«не изменилось» при правке — новое сообщение не отправляется', async () => {
+    const { cmd, press, ui, sent } = setup();
+    await cmd('info');
+    ui.edit.mockResolvedValueOnce({ notModified: true });
+    const n = sent.length;
+    await press('i:m', 2);
+    expect(ui.send).toHaveBeenCalledTimes(n);
+  });
+
+  test('группа параметра: комнаты, своё название — рядом с комнатой', async () => {
+    const { press, last } = setup({ config: RENAMED });
+    await press('i:k:dTemp');
+    expect(last().html).toBe('🌡 <b>Температура</b>\nГостиная: <b>22.5 °C</b> · уставка 21 °C 🚨\nСпальня · Температура Улица: <b>19 °C</b> · уставка 20 °C');
+  });
+
+  test('текстом: комната, группа по стандартному названию, своё название, не найдено', async () => {
+    const { cmd, last } = setup({ config: RENAMED });
     await cmd('info', 'гост');
     expect(last().html).toBe('🏠 <b>Гостиная</b>\n🌡 Температура: <b>22.5 °C</b> · уставка 21 °C 🚨\n⛲ Насос: <b>ON</b>');
+    await cmd('info', 'температура');
+    expect(last().html).toContain('Спальня · Температура Улица');
+    await cmd('info', 'улица');
+    expect(last().html).toBe('🌡 <b>Температура</b>\nСпальня · Температура Улица: <b>19 °C</b> · уставка 20 °C');
+    await cmd('info', 'чердак');
+    expect(last().html).toContain('Не найдено');
   });
 
-  test('все — по сообщению на комнату и камеры', async () => {
-    const { cmd, sent } = setup();
+  test('всё: комнаты по очереди, кадры альбомом, камеры с кнопками кадра и видео', async () => {
+    const { cmd, sent, ui, buttons } = setup();
     await cmd('info', 'все');
     expect(sent.map((m) => m.html.split('\n')[0])).toEqual([
       expect.stringContaining('Объект <b>igumen</b>'), '🏠 <b>Гостиная</b>', '🏠 <b>Спальня</b>', '📷 <b>Камеры</b>',
     ]);
+    expect(ui.album).toHaveBeenCalledWith('42', [{ jpeg: Buffer.from('J'), caption: expect.stringContaining('Ворота') }]);
+    expect(buttons().map((b) => b.callback_data)).toEqual(['p:cam01', 'v:cam01']);
   });
 
-  test('параметр по комнатам; кнопка параметра (по номеру)', async () => {
-    const { cmd, last, press, buttons } = setup();
-    await cmd('info', 'температура');
-    expect(last().html).toBe('🌡 <b>Температура</b>\nГостиная: <b>22.5 °C</b> · уставка 21 °C 🚨\nСпальня: <b>19 °C</b> · уставка 20 °C');
+  test('кнопки клавиатуры под полем ввода: Всё, Комнаты, Параметры', async () => {
+    const { say, sent, last, buttons } = setup();
+    expect(await say('📋 Всё')).toBe(true);
+    expect(sent.some((m) => m.html.startsWith('🏠 <b>Спальня</b>'))).toBe(true);
+    await say('🏠 Комнаты');
+    expect(last().html).toBe('🏠 <b>Комнаты</b> — выберите:');
+    await say('📊 Параметры');
+    expect(buttons()[0].callback_data).toBe('i:k:dTemp');
+    expect(await say('просто текст')).toBe(false);
+  });
+
+  test('скрытое в настройке меню не показывается ни в меню, ни в ответах', async () => {
+    const { cmd, press, last, buttons, sent } = setup({ hidden: { rooms: ['room02'], groups: ['aPump'], items: [], cameras: ['cam01'] } });
     await cmd('info');
-    const tempBtn = buttons().find((b) => b.text === 'Температура');
-    expect(tempBtn.callback_data).toBe('i:n:0');
-    await press('i:n:0');
-    expect(last().html).toContain('🌡 <b>Температура</b>');
+    expect(buttons().map((b) => b.callback_data)).toEqual(['i:a', 'i:R', 'i:P']); // без камер
+    await press('i:R', 2);
+    expect(buttons().map((b) => b.callback_data)).toEqual(['i:r:room01', 'i:m']);
+    await press('i:r:room02');
+    expect(last().html).toContain('скрыта в меню');
+    await press('i:k:aPump');
+    expect(last().html).toContain('скрыт в меню');
+    await cmd('info', 'все');
+    expect(sent.some((m) => /Спальня|Насос|Камеры/.test(m.html) && !/скрыт/.test(m.html))).toBe(false);
+    await cmd('photo');
+    expect(last().html).toBe('Камеры не настроены.');
   });
 
-  test('не найдено — подсказка', async () => {
-    const { cmd, last } = setup();
-    await cmd('info', 'чердак');
-    expect(last().html).toContain('Не найдено');
+  test('отдельный параметр скрыт — остальные в комнате и группе видны', async () => {
+    const { press, last } = setup({ hidden: { items: ['room01|sensors|dTemp01'] } });
+    await press('i:r:room01');
+    expect(last().html).toBe('🏠 <b>Гостиная</b>\n⛲ Насос: <b>ON</b>');
+    await press('i:k:dTemp');
+    expect(last().html).toBe('🌡 <b>Температура</b>\nСпальня: <b>19 °C</b> · уставка 20 °C');
+  });
+
+  test('🎬 видео по запросу: только в этот чат; нет службы или камера занята — причина', async () => {
+    const clips = { record: jest.fn(() => ({ ok: true, seconds: 10 })) };
+    const { press, last } = setup({ clips, users: [user({ telegram: { chatId: 42 } })] });
+    await press('v:cam01');
+    expect(clips.record).toHaveBeenCalledWith('cam01', [expect.objectContaining({ username: 'ivan', telegram: { chatId: '42' } })]);
+    expect(last().html).toBe('🎬 Записываю 10 с с камеры «Ворота» — пришлю, как будет готово.');
+    clips.record.mockReturnValueOnce({ ok: false, reason: 'видео с этой камеры уже записывается' });
+    await press('v:cam01');
+    expect(last().html).toBe('🎬 Ворота: видео с этой камеры уже записывается.');
+    const none = setup();
+    await none.press('v:cam01');
+    expect(none.last().html).toContain('недоступно');
+    await none.press('v:cam99');
+    expect(none.last().html).toContain('недоступна');
+  });
+
+  test('кнопка прежнего меню (i:n) — новое меню', async () => {
+    const { press, sent } = setup();
+    await press('i:n:0');
+    expect(sent.at(-2).html).toBe('Меню обновлено.');
+    expect(sent.at(-1).html).toContain('Что показать?');
+  });
+
+  test('структура меню кешируется; invalidate — строится заново', async () => {
+    let t = 1000000;
+    const { cmd, menuSettings, cmds } = setup({ t: () => t });
+    await cmd('info');
+    await cmd('info');
+    expect(menuSettings.get).toHaveBeenCalledTimes(1);
+    cmds.invalidate('igumen');
+    await cmd('info');
+    expect(menuSettings.get).toHaveBeenCalledTimes(2);
+    t += 61000;
+    await cmd('info');
+    expect(menuSettings.get).toHaveBeenCalledTimes(3);
   });
 });
 

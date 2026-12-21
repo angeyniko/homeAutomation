@@ -76,6 +76,8 @@ describe('telegramService: регистрация через бота', () => {
     expect(userStore.verifyCredentials).toHaveBeenCalledWith('Ivan', 'longpassword');
     expect(userStore.setTelegram).toHaveBeenCalledWith('ivan', { chatId: '42', username: 'tg_ivan', firstName: 'Иван' });
     expect(lastReply(bot)).toContain('Подключена учётная запись <b>ivan</b> (конфигурация <i>d1</i>)');
+    // сразу после подключения — постоянная клавиатура меню под полем ввода
+    expect(bot.sendMessage.mock.calls.at(-1)[2].reply_markup).toMatchObject({ is_persistent: true, keyboard: [[{ text: '📋 Всё' }, { text: '🏠 Комнаты' }, { text: '📊 Параметры' }]] });
   });
 
   test('сообщение с паролем удаляется из чата', async () => {

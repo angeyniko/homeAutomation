@@ -12,6 +12,7 @@
 //    Что именно отправлять, решают настройки камеры объекта (services/cameraAlertStore.js, docs/camera-alerts.md):
 //    текст (в приложение и/или Telegram), последний кадр, видео; условия — режимы работы, время суток, периоды.
 //    Ни одного действия для объектов камеры — ffmpeg не запускается (решение «off»).
+//    Видео по запросу (Telegram, /info → Камеры → 🎬): recordOnDemand — клип только в чат запроса, без паузы камеры.
 // 3) Саботаж (CAMERA_TAMPER_TYPES: закрыт объектив, сбит угол, расфокус): видео не пишется,
 //    подписчикам уходит текстовое оповещение со звуком, не чаще раза в CAMERA_TAMPER_COOLDOWN_SEC.
 // Подписчики камеры: чат привязан, оповещения не выключены (/mute), учётная запись не отключена,
@@ -398,7 +399,7 @@ function createMotionClipService({
   }
 
   // ── Отправка клипа ──────────────────────────────────────────────────
-  async function send(camera, file, eventTime, size, id, users) {
+  async function send(camera, file, eventTime, size, id, users, { onDemand = false } = {}) {
     const telegram = getTelegram();
     if (!telegram) {
       vlog(id, 'Telegram: бот не запущен (TELEGRAM_TOKEN?) — отправки не будет');
@@ -424,7 +425,9 @@ function createMotionClipService({
     }
 
     const when = new Date(eventTime).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
-    const caption = `🚨 <b>Движение: ${escapeHtml(camera.title)}</b>\n🕒 ${escapeHtml(when)} · <i>${escapeHtml(camera.dID)}</i>`;
+    const caption = onDemand
+      ? `🎬 <b>${escapeHtml(camera.title)}</b> · видео по запросу\n🕒 ${escapeHtml(when)} · <i>${escapeHtml(camera.dID)}</i>`
+      : `🚨 <b>Движение: ${escapeHtml(camera.title)}</b>\n🕒 ${escapeHtml(when)} · <i>${escapeHtml(camera.dID)}</i>`;
     const video = await openFile(file); // читается с диска при отправке, не целиком в память
     const timeoutMs = uploadTimeoutMs(size, config.uploadMinKbit);
     vlog(id, `Telegram: отправка ${mb(size)} из ${file} в ${users.length} чат(ов), предел ${Math.round(timeoutMs / 1000)} с на чат`);
@@ -597,6 +600,52 @@ function createMotionClipService({
       await fsp.unlink(file).catch(() => {}); // временный файл не остаётся ни при каких исходах (после rename его уже нет)
       vlog(id, `итог: ${failed ? 'ошибка' : `чатов ${sent}`}, всего ${now() - eventTime} мс`);
     }
+  }
+
+  // ── Видео по запросу (кнопка 🎬 в Telegram-боте, /info → Камеры) ──────
+  // Клип CLIP_SECONDS из той же камеры — только в чат, который попросил. Паузу и «занятость» камеры для
+  // событий движения не трогает: оповещение о движении в это время всё равно уйдёт. Один запрос на камеру
+  // за раз; общий предел ffmpeg — CLIP_MAX_PARALLEL. В хранилище клипов не сохраняется.
+  const onDemand = new Set();   // cameraId, для которых идёт запись по запросу
+
+  // → { ok: true, seconds } сразу (клип придёт позже) | { ok: false, reason }
+  function recordOnDemand(cameraId, users) {
+    if (!config) return { ok: false, reason: 'видео на сервере выключено' };
+    const camera = loadCameraList().cameras.find((c) => c.id === cameraId);
+    if (!camera) return { ok: false, reason: 'камеры нет в cameras.json' };
+    if (onDemand.has(camera.id)) return { ok: false, reason: 'видео с этой камеры уже записывается — пришлю, как будет готово' };
+    if (running.size >= config.maxParallel) return { ok: false, reason: 'сервер сейчас записывает другие клипы — попробуйте через минуту' };
+    try {
+      fs.mkdirSync(config.tmpDir, { recursive: true });
+    } catch (e) {
+      return { ok: false, reason: `каталог клипов: ${e.message}` };
+    }
+    const t = now();
+    const id = `${camera.id}#${++seq}`;
+    vlog(id, `видео по запросу из Telegram: ${users.map((u) => u.username).join(', ')}`);
+    onDemand.add(camera.id);
+    track((async () => {
+      const file = path.join(config.tmpDir, `${camera.id}-req-${t}-${crypto.randomBytes(3).toString('hex')}.mp4`);
+      try {
+        await record(camera, file, id);
+        const size = (await fsp.stat(file)).size;
+        if (!size) throw new Error('камера не отдала ни одного кадра');
+        await checkLength(camera, file, id);
+        const sent = await send(camera, file, t, size, id, users, { onDemand: true });
+        vlog(id, `итог: видео по запросу, чатов ${sent}, всего ${now() - t} мс`);
+      } catch (e) {
+        vlog(id, `видео по запросу: ошибка: ${e.message}`);
+        logger.logErrorMessage(`${TAG} - ${camera.id}: видео по запросу: ${e.message}`);
+        await getTelegram()?.sendToUsers(users, {
+          name: camera.dID,
+          payload: { title: `🎬 ${camera.title}`, message: `Видео получить не удалось: ${e.userReason || 'камера не отвечает или недоступна'}.`, severity: 'warning' },
+        }).catch(() => {});
+      } finally {
+        onDemand.delete(camera.id);
+        await fsp.unlink(file).catch(() => {});
+      }
+    })());
+    return { ok: true, seconds: config.seconds };
   }
 
   // ── Оповещение о саботаже (текст, без видео) ────────────────────────
@@ -906,7 +955,7 @@ function createMotionClipService({
 
   const getStats = () => ({ enabled: Boolean(config?.token), active: [...busy], ...stats });
 
-  return { init, stop, checkToken, handleEvent, isRepeat, whenIdle, getStats, buildArgs, sweepKept };
+  return { init, stop, checkToken, handleEvent, isRepeat, recordOnDemand, whenIdle, getStats, buildArgs, sweepKept };
 }
 
 // Тело события читаем сами: камера может прислать multipart с большими картинками,

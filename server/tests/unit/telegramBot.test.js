@@ -180,3 +180,56 @@ describe('TelegramBot polling', () => {
     await bot.stop();
   });
 });
+
+describe('TelegramBot: очередь по чатам и альбом', () => {
+  const upd = (id, chat) => ({ update_id: id, message: { chat: { id: chat }, text: `m${id}` } });
+
+  test('разные чаты — параллельно, один чат — строго по порядку', async () => {
+    const bot = new TelegramBot({ token: TOKEN, fetchImpl: jest.fn() });
+    const log = [];
+    let releaseA;
+    const gateA = new Promise((r) => { releaseA = r; });
+    const onUpdate = async (u) => {
+      log.push(`start ${u.message.text}`);
+      if (u.update_id === 1) await gateA; // долгий ответ в чате A
+      log.push(`end ${u.message.text}`);
+    };
+    bot.dispatch(upd(1, 'A'), onUpdate);
+    bot.dispatch(upd(2, 'A'), onUpdate);
+    const b = bot.dispatch(upd(3, 'B'), onUpdate);
+    await b;
+    expect(log).toEqual(['start m1', 'start m3', 'end m3']); // чат B не ждёт чат A, второе сообщение A ждёт первое
+    releaseA();
+    await bot.idle();
+    expect(log).toEqual(['start m1', 'start m3', 'end m3', 'end m1', 'start m2', 'end m2']);
+    expect(bot.queues.size).toBe(0);
+  });
+
+  test('ошибка обработчика не ломает очередь чата; нажатие кнопки — в очередь своего чата', async () => {
+    const bot = new TelegramBot({ token: TOKEN, fetchImpl: jest.fn() });
+    const seen = [];
+    const onUpdate = async (u) => {
+      seen.push(u.update_id);
+      if (u.update_id === 1) throw new Error(`boom ${TOKEN}`);
+    };
+    bot.dispatch(upd(1, 'A'), onUpdate);
+    await bot.dispatch({ update_id: 2, callback_query: { data: 'i:a', message: { chat: { id: 'A' } } } }, onUpdate);
+    expect(seen).toEqual([1, 2]);
+    expect(TelegramBot.chatOf({ update_id: 3 })).toBe('_');
+  });
+
+  test('sendMediaGroup: несколько кадров — multipart с attach://, один кадр — sendPhoto', async () => {
+    const fetchImpl = jest.fn(async () => okResponse([]));
+    const bot = new TelegramBot({ token: TOKEN, fetchImpl });
+    await bot.sendMediaGroup('42', [{ jpeg: Buffer.from('a'), caption: 'Двор' }, { jpeg: Buffer.from('b') }]);
+    const [url, opts] = fetchImpl.mock.calls[0];
+    expect(url).toMatch(/\/sendMediaGroup$/);
+    expect(JSON.parse(opts.body.get('media'))).toEqual([
+      { type: 'photo', media: 'attach://p0', caption: 'Двор', parse_mode: 'HTML' },
+      { type: 'photo', media: 'attach://p1' },
+    ]);
+    expect(opts.body.get('p1')).toBeInstanceOf(Blob);
+    await bot.sendMediaGroup('42', [{ jpeg: Buffer.from('a'), caption: 'Один' }]);
+    expect(fetchImpl.mock.calls[1][0]).toMatch(/\/sendPhoto$/);
+  });
+});

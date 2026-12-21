@@ -18,6 +18,7 @@ import scenarios from './modules/scenarios';
 import modes from './modules/modes';
 import cameraAlerts from './modules/cameraAlerts';
 import paramTitles from './modules/paramTitles';
+import telegramMenu from './modules/telegramMenu';
 import messages from './modules/messages';
 import devices from './modules/devices';
 import users from './modules/users';
@@ -59,6 +60,7 @@ const store = createStore({
     modes,
     cameraAlerts,
     paramTitles,
+    telegramMenu,
     messages,
     devices,
     users,

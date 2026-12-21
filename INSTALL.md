@@ -604,6 +604,11 @@ findmnt /serve                 # ext4 — не overlay
 **Свои названия параметров (0.0.3.9).** Хранятся в `.configData/<dID>_titles.json` — файл создаётся при
 первом переименовании; `devices.json` и потоки Node-RED не меняются. Описание — [server/docs/param-titles.md](server/docs/param-titles.md).
 
+**Меню Telegram-бота (после 0.0.3.9).** Что видно в `/info` (комнаты, параметры, камеры) — меню приложения
+→ «Telegram-бот» (уровень 3+). Хранится в `.configData/<dID>_telegram_menu.json` — файл создаётся при первом
+сохранении; нет файла — видно всё. Уведомления от этой настройки не зависят. Новых переменных `conf.env` нет.
+Описание — [server/docs/telegram.md, раздел 4.5](server/docs/telegram.md).
+
 ---
 
 ## 12. Резервные копии

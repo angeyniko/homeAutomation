@@ -15,6 +15,7 @@ const scenarioService = require('./scenarioService.js');
 const modeService = require('./modeService.js');
 const cameraAlertService = require('./cameraAlertService.js');
 const paramTitleService = require('./paramTitleService.js');
+const telegramMenuService = require('./telegramMenuService.js');
 const deviceCatalog = require('./deviceCatalog.js');
 const { createNotificationStore } = require('./notificationStore.js');
 const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
@@ -353,6 +354,11 @@ const handleGet = async (clientId, data) => {
       // Свои названия параметров (docs/param-titles.md)
       case 'paramTitles': {
         sendResponse('paramTitles', { items: await paramTitleService.get().list(dID) });
+        break;
+      }
+      // Что видно в меню Telegram-бота (docs/telegram.md, «Меню /info»)
+      case 'telegramMenu': {
+        sendResponse('telegramMenu', await telegramMenuService.get().get(dID));
         break;
       }
       case 'videoCameras': {
@@ -707,6 +713,17 @@ const handlePost = async (clientId, data) => {
       } catch (e) {
         logger.logErrorMessage(`[messageHandlers] - paramTitles: ${e.message}`);
         sendError('paramTitlesError', e.message, { code: e.code || 'TITLE_ERROR' });
+      }
+      break;
+    }
+
+    // Видимость меню Telegram-бота: { hidden: { rooms, groups, items, cameras } } — весь список
+    case 'telegramMenu': {
+      try {
+        sendResponse('telegramMenuSuccess', await telegramMenuService.get().change(dID, pay, actor));
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - telegramMenu: ${e.message}`);
+        sendError('telegramMenuError', e.message, { code: e.code || 'MENU_ERROR' });
       }
       break;
     }

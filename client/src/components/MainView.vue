@@ -383,6 +383,8 @@ export default {
           ...(this.level >= 3 ? [{ label: 'Устройства', action: 'devices' }] : []),
           // Пользователи объекта — администратор, как и маршрут /users
           ...(this.level >= 3 ? [{ label: 'Пользователи', action: 'users' }] : []),
+          // Меню Telegram-бота: что видно в /info — администратор объекта, как и маршрут /telegram
+          ...(this.level >= 3 ? [{ label: 'Telegram-бот', action: 'telegram' }] : []),
           { label: 'Настройки', action: 'settings' }, // Новый пункт
           { label: 'Выйти',     action: 'logout'   },
         ],

@@ -343,6 +343,31 @@ describe('motionClipService', () => {
     expect(bad.tg.sendVideoToUsers).toHaveBeenCalledTimes(1);
   });
 
+  test('видео по запросу: клип только в чат запроса, паузу движения не занимает; повтор и предел ffmpeg — отказ', async () => {
+    const { service, tg, calls } = setup({ keep: true, spawnOpts: { delay: 30 } });
+    const chat = [{ username: 'olga', dID: 'igumen', telegram: { chatId: 7 } }];
+    expect(service.recordOnDemand('cam01', chat)).toEqual({ ok: true, seconds: 3 });
+    expect(service.recordOnDemand('cam01', chat)).toMatchObject({ ok: false, reason: expect.stringMatching(/уже записывается/) });
+    expect(service.recordOnDemand('camX', chat)).toMatchObject({ ok: false, reason: expect.stringMatching(/нет в cameras\.json/) });
+    // движение в это время всё равно запускает своё оповещение
+    expect(await service.handleEvent('cam01', { type: 'VMD', state: 'active' })).toBe('started');
+    await service.whenIdle();
+    expect(calls).toHaveLength(2);
+    const byChat = tg.sendVideoToUsers.mock.calls.find(([u]) => u[0].username === 'olga');
+    expect(byChat[2].caption).toContain('видео по запросу');
+    expect(service.recordOnDemand('cam01', chat)).toEqual({ ok: true, seconds: 3 }); // запись кончилась — снова можно
+    await service.whenIdle();
+  });
+
+  test('видео по запросу: камера не отдала видео — текст в чат; видео выключено — отказ', async () => {
+    const { service, tg } = setup({ spawnOpts: { code: 1 } });
+    service.recordOnDemand('cam01', [{ username: 'olga', telegram: { chatId: 7 } }]);
+    await service.whenIdle();
+    expect(tg.sendToUsers).toHaveBeenCalledWith([expect.objectContaining({ username: 'olga' })],
+      expect.objectContaining({ payload: expect.objectContaining({ message: expect.stringMatching(/Видео получить не удалось/) }) }));
+    expect(createMotionClipService().recordOnDemand('cam01', [])).toMatchObject({ ok: false, reason: 'видео на сервере выключено' });
+  });
+
   test('ffprobePath — рядом с ffmpeg', () => {
     expect(ffprobePath('ffmpeg')).toBe('ffprobe');
     expect(ffprobePath('/usr/bin/ffmpeg')).toBe('/usr/bin/ffprobe');

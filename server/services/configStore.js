@@ -109,7 +109,8 @@ async function writeFileSafely(filePath, content) {
 // notification_status — <dID>_notification_status.json: статусы уведомлений (ON/OFF, флаг прочтения)
 // camera_alerts       — <dID>_camera_alerts.json: что делать при движении в кадре (services/cameraAlertStore.js)
 // titles              — <dID>_titles.json: свои названия параметров (services/paramTitleService.js)
-const CONFIG_TYPES = ['config', 'schedules', 'statistics', 'notification', 'notification_status', 'scenarios', 'devices', 'modes', 'camera_alerts', 'titles'];
+// telegram_menu       — <dID>_telegram_menu.json: что видно в меню Telegram-бота (services/telegramMenuService.js)
+const CONFIG_TYPES = ['config', 'schedules', 'statistics', 'notification', 'notification_status', 'scenarios', 'devices', 'modes', 'camera_alerts', 'titles', 'telegram_menu'];
 
 async function readFileSafely(dID, typeConfig = 'config') {
     if (!CONFIG_TYPES.includes(typeConfig)) {

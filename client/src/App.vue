@@ -159,6 +159,9 @@ export default {
         case 'users':
           this.$router.push('/users');
           break;
+        case 'telegram':
+          this.$router.push('/telegram');
+          break;
         case 'settings':
           // Переход на новую страницу настроек (изменение темы и режима устройства)
           this.$router.push('/preferences'); 

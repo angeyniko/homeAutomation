@@ -1,6 +1,8 @@
 // classes/telegramBot.js
 // Тонкий клиент Telegram Bot API без внешних зависимостей (нужен Node.js 18+).
 // Отправка сообщений и приём обновлений через long polling (getUpdates).
+// Обновления разных чатов обрабатываются параллельно, одного чата — строго по порядку: долгий ответ
+// одному пользователю (много сообщений, медленный канал) не задерживает остальных.
 // Токен никогда не попадает в логи и тексты ошибок.
 'use strict';
 
@@ -34,6 +36,31 @@ class TelegramBot {
     this.abort = null;
     this.offset = 0;
     this.loopPromise = null;
+    this.queues = new Map();   // chatId → хвост очереди обработки (Promise)
+  }
+
+  // Чат обновления: сообщение или нажатие кнопки; прочее — общая очередь
+  static chatOf(update) {
+    const chat = update?.message?.chat || update?.callback_query?.message?.chat || update?.edited_message?.chat;
+    return chat?.id !== undefined ? String(chat.id) : '_';
+  }
+
+  // Ставит обновление в очередь его чата. Возвращает промис обработки (для тестов и stop)
+  dispatch(update, onUpdate) {
+    const key = TelegramBot.chatOf(update);
+    const prev = this.queues.get(key) || Promise.resolve();
+    const next = prev
+      .then(() => onUpdate(update))
+      .catch((e) => logger.logErrorMessage(`[TelegramBot] - onUpdate: ${this.sanitize(e.message)}`))
+      .finally(() => { if (this.queues.get(key) === next) this.queues.delete(key); });
+    this.queues.set(key, next);
+    return next;
+  }
+
+  // Дождаться обработки всех принятых обновлений (не дольше timeoutMs)
+  idle(timeoutMs = 5000) {
+    const all = Promise.all([...this.queues.values()]);
+    return Promise.race([all, new Promise((r) => { const t = setTimeout(r, timeoutMs); t.unref?.(); })]);
   }
 
   sanitize(text) {
@@ -106,6 +133,23 @@ class TelegramBot {
     for (const [k, v] of Object.entries(extra)) form.append(k, String(v));
     form.append('photo', new Blob([jpeg], { type: 'image/jpeg' }), filename);
     return this.call('sendPhoto', form);
+  }
+
+  // Альбом фото (2–10 кадров одним сообщением): photos = [{ jpeg, caption }]. Подпись — у каждого кадра.
+  // Один кадр — обычный sendPhoto (альбом из одного Telegram не принимает).
+  sendMediaGroup(chatId, photos, { disableNotification = false } = {}) {
+    const list = photos.slice(0, 10);
+    if (list.length === 1) {
+      return this.sendPhoto(chatId, list[0].jpeg, { caption: list[0].caption || '', ...(disableNotification ? { disable_notification: true } : {}) });
+    }
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    if (disableNotification) form.append('disable_notification', 'true');
+    form.append('media', JSON.stringify(list.map((p, i) => ({
+      type: 'photo', media: `attach://p${i}`, ...(p.caption ? { caption: String(p.caption).slice(0, 1024), parse_mode: 'HTML' } : {}),
+    }))));
+    list.forEach((p, i) => form.append(`p${i}`, new Blob([p.jpeg], { type: 'image/jpeg' }), `p${i}.jpg`));
+    return this.call('sendMediaGroup', form);
   }
 
   // Видео MP4: Buffer или Blob. Blob из fs.openAsBlob читается с диска при отправке — файл не грузится
@@ -205,12 +249,10 @@ class TelegramBot {
         delay = retryMinMs;
         for (const update of updates) {
           this.offset = update.update_id + 1;
-          try {
-            await onUpdate(update);
-          } catch (e) {
-            logger.logErrorMessage(`[TelegramBot] - onUpdate: ${this.sanitize(e.message)}`);
-          }
+          this.dispatch(update, onUpdate); // не ждём: следующий getUpdates сразу, чаты — параллельно
         }
+        // Много чатов с долгими ответами — не копим очереди без предела
+        if (this.queues.size > 50) await this.idle(30000);
       } catch (e) {
         if (!this.polling) break;
         logger.logErrorMessage(`[TelegramBot] - getUpdates: ${e.message}`);
@@ -227,6 +269,7 @@ class TelegramBot {
     if (this.abort) this.abort.abort();
     if (this.loopPromise) await this.loopPromise;
     this.loopPromise = null;
+    await this.idle(5000);
   }
 }
 

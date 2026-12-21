@@ -2586,3 +2586,17 @@ select.device-input option { color: #000; }
 .notification-body::-webkit-scrollbar-track { background: transparent; }
 .notification-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 3px; }
 
+
+/* --- 6.1б Экран «Telegram-бот» (TelegramMenu.vue, /telegram): что видно в меню бота ---
+   Карточки — .settings-group, переключатели — .notification-switch (поменьше шрифт: строк много).
+   Параметры комнаты — с отступом; выключенная комната приглушает свои параметры. */
+.telegram-menu-intro { margin: 0 0 1rem; }
+.telegram-menu-note { margin: 0 0 0.7rem; }
+.telegram-menu-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.telegram-menu-list--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.6rem 1rem; }
+.telegram-menu-switch { font-size: 1rem; }
+.telegram-menu-switch input:disabled + .notification-switch-track { opacity: 0.45; }
+.telegram-menu-items { margin: 0.8rem 0 0 1.2rem; }
+.telegram-menu-off { opacity: 0.5; }
+.telegram-menu-std { font-size: 0.85rem; opacity: calc(0.65 + var(--glass-muted-lift, 0)); }
+.telegram-menu-actions { margin: 0.5rem 0 0.8rem; }

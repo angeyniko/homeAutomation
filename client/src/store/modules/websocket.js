@@ -361,6 +361,7 @@ export default {
             || await dispatch('modes/handleResponse', response, { root: true })
             || await dispatch('cameraAlerts/handleResponse', response, { root: true })
             || await dispatch('paramTitles/handleResponse', response, { root: true })
+            || await dispatch('telegramMenu/handleResponse', response, { root: true })
             || await dispatch('messages/handleResponse', response, { root: true })
             || await dispatch('devices/handleResponse', response, { root: true })
             || await dispatch('users/handleResponse', response, { root: true });

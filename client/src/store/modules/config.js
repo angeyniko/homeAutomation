@@ -415,6 +415,10 @@ export default {
         await dispatch('paramTitles/handleError', response.payload || {}, { root: true });
         return;
       }
+      if (request === 'telegramMenuError') {
+        await dispatch('telegramMenu/handleError', response.payload || {}, { root: true });
+        return;
+      }
       if (request === 'cameraAlertsError') {
         await dispatch('cameraAlerts/handleError', response.payload || {}, { root: true });
         return;

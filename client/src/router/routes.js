@@ -102,6 +102,13 @@ const routes = [
         meta: { requiresAuth: true, requiredLevel: 3, title: 'Пользователи' },
       },
       {
+        // Что видно в меню Telegram-бота (комнаты, параметры, камеры); уведомления от этого не зависят
+        path: 'telegram',
+        name: 'TelegramMenu',
+        component: () => import('@/components/TelegramMenu.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Telegram-бот' },
+      },
+      {
         // Журнал оповещений Node-RED и служб сервера
         path: 'messages',
         name: 'Messages',

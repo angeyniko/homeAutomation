@@ -67,6 +67,10 @@ const clearKey = (key) => String(key || '').slice(1).replace(/\d+$/, ''); // dTe
 function paramTitle(key, meta) {
   return meta?.title || TITLES[baseKey(key)] || key;
 }
+// Стандартное название по ключу — без своих названий пользователя (группы параметров в Telegram)
+function standardTitle(key) {
+  return TITLES[baseKey(key)] || baseKey(key) || String(key);
+}
 function paramUnit(key) {
   const rule = UNIT_RULES.find(([part]) => String(key).includes(part));
   return rule ? rule[1] : '';
@@ -117,6 +121,7 @@ function buildRooms(config) {
           section,
           key: itemKey,
           title: paramTitle(itemKey, room._meta?.[`${section}|${itemKey}`]),
+          stdTitle: standardTitle(itemKey),
           unit: paramUnit(itemKey),
           icon: paramIcon(itemKey),
           entry,
@@ -154,6 +159,44 @@ function findParamTitles(rooms, query) {
   const all = paramTitles(rooms);
   const exact = all.filter((t) => norm(t) === norm(query));
   return exact.length ? exact : all.filter((t) => matches(query, t));
+}
+
+// ── Группы параметров по внутреннему ключу (Telegram: /info → Параметры) ──
+// Своё название параметра на группу не влияет: «Температура» и переименованная «Температура Улица»
+// (dTemp01, dTemp02) — одна группа «Температура». Ключи с одинаковым стандартным названием
+// (dPower и dEnergy — «Потребление») — тоже одна группа. id группы — первый базовый ключ (dTemp).
+// → [{ id, title, icon, baseKeys: [...], entries: [{ room, item }] }] в порядке первого появления
+function paramGroups(rooms) {
+  const byTitle = new Map();
+  for (const room of rooms) {
+    for (const item of room.items) {
+      const bk = baseKey(item.key);
+      let g = byTitle.get(item.stdTitle);
+      if (!g) {
+        g = { id: bk, title: item.stdTitle, icon: item.icon, baseKeys: [], entries: [] };
+        byTitle.set(item.stdTitle, g);
+      }
+      if (!g.baseKeys.includes(bk)) g.baseKeys.push(bk);
+      g.entries.push({ room, item });
+    }
+  }
+  return [...byTitle.values()];
+}
+
+// Видимость в меню Telegram (services/telegramMenuService.js): hidden = { rooms, groups, items, cameras }.
+// items — «<room>|<section>|<item>», groups — базовые ключи (dTemp). Комната без видимых параметров
+// из списка пропадает. На уведомления и /set не влияет.
+function visibleRooms(rooms, hidden = {}) {
+  const hRooms = new Set(hidden.rooms || []);
+  const hGroups = new Set(hidden.groups || []);
+  const hItems = new Set(hidden.items || []);
+  return rooms
+    .filter((r) => !hRooms.has(r.key))
+    .map((r) => ({
+      ...r,
+      items: r.items.filter((i) => !hGroups.has(baseKey(i.key)) && !hItems.has(`${r.key}|${i.section}|${i.key}`)),
+    }))
+    .filter((r) => r.items.length);
 }
 
 // ── Изменяемые элементы (/set) ────────────────────────────────────────
@@ -206,8 +249,8 @@ function boolInStoredForm(entry, on) {
 
 module.exports = {
   TITLES, COMMON_KEY, COMMON_TITLE,
-  baseKey, clearKey, paramTitle, paramUnit, paramIcon,
+  baseKey, clearKey, paramTitle, standardTitle, paramUnit, paramIcon,
   isBoolEntry, boolOf, formatValue, norm, matches,
-  buildRooms, findRooms, paramTitles, findParamTitles,
+  buildRooms, findRooms, paramTitles, findParamTitles, paramGroups, visibleRooms,
   limitsFor, settableItems, findSettable, boolInStoredForm,
 };

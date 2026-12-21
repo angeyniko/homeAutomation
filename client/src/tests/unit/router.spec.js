@@ -27,7 +27,7 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names.sort()).toEqual(
-      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'Modes', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'Users'].sort(),
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'Modes', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'TelegramMenu', 'Users'].sort(),
     );
   });
 
@@ -70,6 +70,7 @@ describe('Router — конфигурация маршрутов', () => {
     { name: 'ChangePassword',    path: '/change-password',       requiredLevel: 1 },
     { name: 'Devices',           path: '/devices',               requiredLevel: 3 },
     { name: 'Users',             path: '/users',                 requiredLevel: 3 },
+    { name: 'TelegramMenu',      path: '/telegram',              requiredLevel: 3 },
     { name: 'DeviceScan',        path: '/devices/scan',          requiredLevel: 3 },
     { name: 'DeviceNew',         path: '/devices/new',           requiredLevel: 3 },
     { name: 'DeviceEditor',      path: '/devices/kitchen',       requiredLevel: 3 },
@@ -94,7 +95,7 @@ describe('Главный экран — дочерние маршруты', () =
   const shell = () => routesArray.find(r => r.path === '/');
 
   test('дочерние маршруты: Home, DashboardSettings, сценарии, устройства, сообщения, профиль, AppSettings', () => {
-    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'Users', 'Messages', 'AppProfile', 'AppSettings']);
+    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'Users', 'TelegramMenu', 'Messages', 'AppProfile', 'AppSettings']);
   });
 
   test('профиль и настройки — внутри основного каркаса, заголовок шапки из meta.title', () => {

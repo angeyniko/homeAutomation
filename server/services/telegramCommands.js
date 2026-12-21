@@ -13,9 +13,13 @@
 // commandGateway: мост Modbus или handlePost + рассылка всем клиентам dID). Права — как в
 // приложении (REQUIRED_LEVEL.post[setpoints|system]); без прав — сообщение об ограничении.
 //
-// callback_data кнопок (до 64 байт): o:<dID> · i:a | i:c | i:r:<room> | i:n:<номер параметра> ·
-// p:a | p:<cameraId> · a:on | a:all · s:r:<room> | s:i:<room>:<sp|sy>:<item> | s:d:<±шаг> |
-// s:b:<1|0> | s:ok | s:x · m:<режим>:<1|0>
+// Меню /info (docs/telegram.md, «Меню /info»): «Всё» · «Комнаты» · «Параметры» (· «Камеры»); подменю
+// раскрываются правкой того же сообщения. Под полем ввода — постоянная клавиатура «Всё / Комнаты / Параметры»
+// (Telegram показывает её без запроса к серверу). Видимость — telegramMenuService; уведомления от неё не зависят.
+//
+// callback_data кнопок (до 64 байт): o:<dID> · i:m | i:R | i:P | i:C (подменю) · i:a (всё) · i:r:<room> ·
+// i:k:<группа: dTemp> · i:c, i:n:<номер> (кнопки прежних версий) · p:a | p:<cameraId> · v:<cameraId> (видео) ·
+// a:on | a:all · s:r:<room> | s:i:<room>:<sp|sy>:<item> | s:d:<±шаг> | s:b:<1|0> | s:ok | s:x · m:<режим>:<1|0>
 'use strict';
 
 const logger = require('./logger.js');
@@ -35,6 +39,15 @@ const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '
 const mskTime = (t) => (t ? new Date(t).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '');
 const isWord = (arg, words) => words.includes(ov.norm(arg));
 
+// Кнопки меню; постоянная клавиатура под полем ввода — первые три
+const MENU = { all: '📋 Всё', rooms: '🏠 Комнаты', params: '📊 Параметры', cameras: '📷 Камеры' };
+const REPLY_KEYBOARD = {
+  keyboard: [[{ text: MENU.all }, { text: MENU.rooms }, { text: MENU.params }]],
+  is_persistent: true,
+  resize_keyboard: true,
+};
+const VIEW_TTL_MS = 60 * 1000;
+
 // Кнопки по n в ряд: [[{ text, callback_data }]]
 function keyboard(buttons, perRow = 2) {
   const rows = [];
@@ -52,6 +65,8 @@ function createTelegramCommands({
   requiredLevel = () => 1,  // (request) → минимальный уровень (REQUIRED_LEVEL.post)
   modes = null,             // { getState(dID) → { active, changedAt, changedBy }, change(dID, { mode, on }, actor, 'telegram') }
   contextStore = null,      // { load(), save(data) } — выбранный объект чата
+  menuSettings = { get: async () => ({ hidden: {} }) }, // telegramMenuService: что видно в меню
+  clips = null,             // { record(cameraId, users) → { ok, seconds } | { ok: false, reason } } — видео по запросу
   now = Date.now,
 }) {
   const selected = new Map(Object.entries(contextStore?.load?.() || {})); // chatId → dID
@@ -114,69 +129,188 @@ function createTelegramCommands({
     return new Set(Object.entries(st).filter(([, e]) => e?.status === 'ON').map(([id]) => id));
   }
 
-  // ── /info ────────────────────────────────────────────────────────────
-  function itemLine(room, item, active) {
+  // ── Меню /info ───────────────────────────────────────────────────────
+  // Первый уровень: «Всё», «Комнаты», «Параметры» (и «Камеры», если есть). Под полем ввода — постоянная
+  // клавиатура с теми же тремя кнопками: Telegram хранит её у себя и показывает без запроса к серверу.
+  // Подменю раскрываются правкой того же сообщения (кнопка «⬅ Назад») — новых сообщений-меню нет.
+  // Что видно — настройка объекта (telegramMenuService): скрытое не показывается ни в меню, ни в ответах.
+  // Структура меню объекта (комнаты, группы, камеры) кешируется на VIEW_TTL_MS; значения — всегда свежие.
+  const viewCache = new Map(); // `${dID}|${level}` → { at, view }
+  const keyboardShown = new Set(); // чаты, которым уже отправлена постоянная клавиатура (до перезапуска)
+
+  async function loadView(obj, { fresh = false } = {}) {
+    const key = `${obj.dID}|${obj.level}`;
+    const cached = viewCache.get(key);
+    if (!fresh && cached && now() - cached.at < VIEW_TTL_MS) return cached.view;
+    const hidden = (await menuSettings.get(obj.dID).catch(() => null))?.hidden || {};
+    const rooms = ov.visibleRooms(ov.buildRooms(await readConfig(obj.dID)), hidden);
+    const hiddenCams = new Set(hidden.cameras || []);
+    const view = {
+      rooms,
+      groups: ov.paramGroups(rooms),
+      cams: cameras.list(obj.dID, obj.level).filter((c) => !hiddenCams.has(c.id)),
+    };
+    viewCache.set(key, { at: now(), view });
+    return view;
+  }
+
+  // Настройка видимости изменилась — меню объекта строится заново
+  function invalidate(dID) {
+    for (const key of [...viewCache.keys()]) if (!dID || key.startsWith(`${dID}|`)) viewCache.delete(key);
+  }
+
+  function itemValue(room, item, active) {
     const sp = item.setpoint ? ` · уставка ${ov.formatValue(item.setpoint.entry, item.unit)}` : '';
     const alarm = active.has(`${room.key}:${item.section}:${item.key}`) ? ' 🚨' : '';
-    return `${item.icon} ${escapeHtml(item.title)}: <b>${escapeHtml(ov.formatValue(item.entry, item.unit))}</b>${escapeHtml(sp)}${alarm}`;
+    return `<b>${escapeHtml(ov.formatValue(item.entry, item.unit))}</b>${escapeHtml(sp)}${alarm}`;
   }
 
   function roomText(room, active) {
-    return [`🏠 <b>${escapeHtml(room.title)}</b>`, ...room.items.map((i) => itemLine(room, i, active))].join('\n');
+    return [`🏠 <b>${escapeHtml(room.title)}</b>`,
+      ...room.items.map((i) => `${i.icon} ${escapeHtml(i.title)}: ${itemValue(room, i, active)}`)].join('\n');
+  }
+
+  // Группа по внутреннему ключу: строка — комната (и своё название, если оно другое)
+  function groupText(group, active) {
+    return [`${group.icon} <b>${escapeHtml(group.title)}</b>`, ...group.entries.map(({ room, item }) => {
+      const own = item.title !== item.stdTitle ? ` · ${escapeHtml(item.title)}` : '';
+      return `${escapeHtml(room.title)}${own}: ${itemValue(room, item, active)}`;
+    })].join('\n');
+  }
+
+  function camerasText(cams) {
+    const st = { online: '🟢', starting: '🟡', offline: '🔴' };
+    return ['📷 <b>Камеры</b>', ...cams.map((c) => `${st[c.status] || '•'} ${escapeHtml(c.title)}`),
+      'Кадр — 📷, видео (запись по запросу) — 🎬'].join('\n');
+  }
+
+  const back = () => btn('⬅ Назад', 'i:m');
+  const menuTitle = (obj) => `Объект <b>${escapeHtml(obj.dID)}</b>. Что показать?`;
+
+  function topKeyboard(view) {
+    const buttons = [btn(MENU.all, 'i:a'), btn(MENU.rooms, 'i:R'), btn(MENU.params, 'i:P')];
+    if (view.cams.length) buttons.push(btn(MENU.cameras, 'i:C'));
+    return keyboard(buttons, 2);
+  }
+
+  function submenu(view, which) {
+    if (which === 'R') {
+      return { text: '🏠 <b>Комнаты</b> — выберите:', kb: keyboard([...view.rooms.map((r) => btn(`🏠 ${r.title}`, `i:r:${r.key}`)), back()], 2) };
+    }
+    if (which === 'P') {
+      return { text: '📊 <b>Параметры</b> — выберите:', kb: keyboard([...view.groups.map((g) => btn(`${g.icon} ${g.title}`, `i:k:${g.id}`)), back()], 2) };
+    }
+    if (which === 'C') {
+      const rows = view.cams.map((c) => [btn(`📷 ${c.title}`, `p:${c.id}`), btn(`🎬 ${c.title}`, `v:${c.id}`)]);
+      if (view.cams.length > 1) rows.push([btn('📷 Все кадры', 'p:a')]);
+      rows.push([back()]);
+      return { text: camerasText(view.cams), kb: { inline_keyboard: rows } };
+    }
+    return null;
+  }
+
+  // Постоянная клавиатура под полем ввода — один раз на чат (после перезапуска сервера — снова один раз)
+  async function ensureReplyKeyboard(chatId) {
+    if (keyboardShown.has(chatId)) return;
+    keyboardShown.add(chatId);
+    await ui.send(chatId, `Кнопки меню — под полем ввода: ${MENU.all} · ${MENU.rooms} · ${MENU.params}`, REPLY_KEYBOARD);
+  }
+
+  async function showMenu(chatId, obj, which = null) {
+    const view = await loadView(obj);
+    if (!view.rooms.length && !view.cams.length) return ui.send(chatId, `Объект <b>${escapeHtml(obj.dID)}</b>: данных пока нет.`);
+    const sub = which && submenu(view, which);
+    return sub ? ui.send(chatId, sub.text, sub.kb) : ui.send(chatId, menuTitle(obj), topKeyboard(view));
+  }
+
+  // Раскрыть подменю в том же сообщении; не вышло (сообщение удалено) — новым сообщением
+  async function openMenu(chatId, obj, which, messageId) {
+    const view = await loadView(obj);
+    const sub = which === 'm' ? { text: menuTitle(obj), kb: topKeyboard(view) } : submenu(view, which);
+    if (!sub) return true;
+    if (messageId && await ui.edit(chatId, messageId, sub.text, sub.kb)) return true;
+    return ui.send(chatId, sub.text, sub.kb);
+  }
+
+  async function sendAll(chatId, obj, view) {
+    const active = await activeIds(obj.dID);
+    await ui.send(chatId, `📋 Объект <b>${escapeHtml(obj.dID)}</b> · ${escapeHtml(mskTime(now()))}`);
+    // по сообщению на комнату — лимит Telegram 4096 символов
+    for (const r of view.rooms) await ui.send(chatId, roomText(r, active));
+    if (!view.cams.length) return true;
+    const photos = view.cams
+      .map((c) => ({ c, f: cameras.frame(obj.dID, c.id) }))
+      .filter((x) => x.f)
+      .map(({ c, f }) => ({ jpeg: f.jpeg, caption: `${escapeHtml(c.title)} · ${escapeHtml(mskTime(f.timestamp))}` }));
+    for (let i = 0; i < photos.length; i += 10) await ui.album(chatId, photos.slice(i, i + 10));
+    const sub = submenu(view, 'C');
+    return ui.send(chatId, sub.text, { inline_keyboard: sub.kb.inline_keyboard.slice(0, -1) }); // без «Назад»
   }
 
   async function info(chatId, obj, arg) {
-    const rooms = ov.buildRooms(await readConfig(obj.dID));
-    const cams = cameras.list(obj.dID, obj.level);
-    if (!rooms.length && !cams.length) return ui.send(chatId, `Объект <b>${escapeHtml(obj.dID)}</b>: данных пока нет.`);
-
     if (!arg) {
-      const buttons = [btn('📋 Всё', 'i:a'), ...rooms.map((r) => btn(`🏠 ${r.title}`, `i:r:${r.key}`)),
-        // номер в списке названий, а не само название: кириллица — 2 байта, лимит данных кнопки 64 байта
-        ...ov.paramTitles(rooms).map((t, idx) => btn(t, `i:n:${idx}`))];
-      if (cams.length) buttons.push(btn('📷 Камеры', 'i:c'));
-      return ui.send(chatId, `Объект <b>${escapeHtml(obj.dID)}</b>. Что показать?`, keyboard(buttons, 2));
+      await ensureReplyKeyboard(chatId);
+      return showMenu(chatId, obj);
     }
-
+    const view = await loadView(obj, { fresh: true });
+    if (!view.rooms.length && !view.cams.length) return ui.send(chatId, `Объект <b>${escapeHtml(obj.dID)}</b>: данных пока нет.`);
+    if (isWord(arg, WORDS_ALL)) return sendAll(chatId, obj, view);
+    if (isWord(arg, WORDS_CAMERAS)) {
+      if (!view.cams.length) return ui.send(chatId, 'Камеры не настроены.');
+      const sub = submenu(view, 'C');
+      return ui.send(chatId, sub.text, { inline_keyboard: sub.kb.inline_keyboard.slice(0, -1) });
+    }
     const active = await activeIds(obj.dID);
-    if (isWord(arg, WORDS_ALL)) {
-      await ui.send(chatId, `📋 Объект <b>${escapeHtml(obj.dID)}</b> · ${escapeHtml(mskTime(now()))}`);
-      // по сообщению на комнату — лимит Telegram 4096 символов
-      for (const r of rooms) await ui.send(chatId, roomText(r, active));
-      if (cams.length) await ui.send(chatId, camerasText(cams));
-      return true;
-    }
-    if (isWord(arg, WORDS_CAMERAS)) return ui.send(chatId, cams.length ? camerasText(cams) : 'Камеры не настроены.');
 
-    const byRoom = rooms.filter((r) => r.key === arg);
-    const foundRooms = byRoom.length ? byRoom : ov.findRooms(rooms, arg);
+    const byKey = view.rooms.filter((r) => r.key === arg);
+    const foundRooms = byKey.length ? byKey : ov.findRooms(view.rooms, arg);
     if (foundRooms.length) {
       for (const r of foundRooms) await ui.send(chatId, roomText(r, active));
       return true;
     }
-
-    const titles = ov.findParamTitles(rooms, arg);
-    if (titles.length) {
-      for (const title of titles) {
-        const lines = [];
-        for (const r of rooms) {
-          for (const i of r.items.filter((x) => x.title === title)) {
-            const sp = i.setpoint ? ` · уставка ${ov.formatValue(i.setpoint.entry, i.unit)}` : '';
-            const alarm = active.has(`${r.key}:${i.section}:${i.key}`) ? ' 🚨' : '';
-            lines.push(`${escapeHtml(r.title)}: <b>${escapeHtml(ov.formatValue(i.entry, i.unit))}</b>${escapeHtml(sp)}${alarm}`);
-          }
-        }
-        const icon = rooms.flatMap((r) => r.items).find((i) => i.title === title)?.icon || '•';
-        await ui.send(chatId, [`${icon} <b>${escapeHtml(title)}</b>`, ...lines].join('\n'));
-      }
+    // Параметр: сначала группа по стандартному названию («температура»), затем своё название («улица»)
+    const byStd = view.groups.filter((g) => g.id === arg || ov.norm(g.title) === ov.norm(arg));
+    const groups = byStd.length ? byStd : view.groups.filter((g) => ov.matches(arg, g.title));
+    if (groups.length) {
+      for (const g of groups) await ui.send(chatId, groupText(g, active));
+      return true;
+    }
+    const own = view.groups
+      .map((g) => ({ ...g, entries: g.entries.filter(({ item }) => item.title !== item.stdTitle && ov.matches(arg, item.title)) }))
+      .filter((g) => g.entries.length);
+    if (own.length) {
+      for (const g of own) await ui.send(chatId, groupText(g, active));
       return true;
     }
     return ui.send(chatId, `Не найдено: «${escapeHtml(arg)}». Отправьте /info, чтобы выбрать кнопками.`);
   }
 
-  function camerasText(cams) {
-    const st = { online: '🟢', starting: '🟡', offline: '🔴' };
-    return ['📷 <b>Камеры</b>', ...cams.map((c) => `${st[c.status] || '•'} ${escapeHtml(c.title)}`), 'Кадры: /photo'].join('\n');
+  // Кнопка «🏠 комната» или «📊 параметр»: скрытое к этому моменту — короткий ответ, не ошибка
+  async function infoRoom(chatId, obj, roomKey) {
+    const view = await loadView(obj, { fresh: true });
+    const room = view.rooms.find((r) => r.key === roomKey);
+    if (!room) return ui.send(chatId, 'Комната скрыта в меню или удалена. /info — заново.');
+    return ui.send(chatId, roomText(room, await activeIds(obj.dID)));
+  }
+
+  async function infoGroup(chatId, obj, groupId) {
+    const view = await loadView(obj, { fresh: true });
+    const group = view.groups.find((g) => g.id === groupId || g.baseKeys.includes(groupId));
+    if (!group) return ui.send(chatId, 'Параметр скрыт в меню или удалён. /info — заново.');
+    return ui.send(chatId, groupText(group, await activeIds(obj.dID)));
+  }
+
+  // 🎬 — клип CLIP_SECONDS с камеры только в этот чат (motionClipService.recordOnDemand)
+  async function requestVideo(chatId, obj, cameraId, users) {
+    const view = await loadView(obj, { fresh: true });
+    const cam = view.cams.find((c) => c.id === cameraId);
+    if (!cam) return ui.send(chatId, 'Камера скрыта в меню или недоступна.');
+    if (!clips) return ui.send(chatId, 'Видео по запросу на сервере недоступно.');
+    const user = users.find((u) => u.dID === obj.dID && String(u.telegram?.chatId) === String(chatId)) ||
+      users.find((u) => u.dID === obj.dID);
+    const r = await clips.record(cam.id, [{ ...user, telegram: { ...(user?.telegram || {}), chatId } }]);
+    if (!r?.ok) return ui.send(chatId, `🎬 ${escapeHtml(cam.title)}: ${escapeHtml(r?.reason || 'не удалось')}.`);
+    return ui.send(chatId, `🎬 Записываю ${r.seconds} с с камеры «${escapeHtml(cam.title)}» — пришлю, как будет готово.`);
   }
 
   // ── /photo ───────────────────────────────────────────────────────────
@@ -187,7 +321,7 @@ function createTelegramCommands({
   }
 
   async function photo(chatId, obj, arg) {
-    const cams = cameras.list(obj.dID, obj.level);
+    const { cams } = await loadView(obj, { fresh: true }); // скрытые в меню камеры — и здесь скрыты
     if (!cams.length) return ui.send(chatId, 'Камеры не настроены.');
     if (!arg) {
       if (cams.length === 1) return sendFrame(chatId, obj, cams[0]);
@@ -562,6 +696,14 @@ function createTelegramCommands({
   // Текст без команды: число / ON-OFF для открытого /set. true — обработан
   async function text(chatId, raw, users) {
     const id = String(chatId);
+    // Кнопки постоянной клавиатуры
+    const menuKey = { [MENU.all]: 'a', [MENU.rooms]: 'R', [MENU.params]: 'P' }[String(raw).trim()];
+    if (menuKey) {
+      pendingSet.delete(id);
+      return withObject(id, users, 'info', menuKey === 'a' ? 'все' : '', (obj) => (menuKey === 'a'
+        ? info(id, obj, 'все')
+        : showMenu(id, obj, menuKey))).then(() => true);
+    }
     const p = pendingSet.get(id);
     if (!p || p.expires < now()) {
       pendingSet.delete(id);
@@ -601,14 +743,15 @@ function createTelegramCommands({
     if (kind === 'i') {
       if (a === 'a') return runCommand(chatId, 'info', 'все', users);
       if (a === 'c') return runCommand(chatId, 'info', 'камеры', users);
-      if (a === 'n') {
-        return withObject(chatId, users, 'info', '', async (obj) => {
-          const title = ov.paramTitles(ov.buildRooms(await readConfig(obj.dID)))[Number(b)];
-          return title ? info(chatId, obj, title) : ui.send(chatId, 'Список изменился. /info — заново.');
-        });
-      }
-      return runCommand(chatId, 'info', b, users);
+      return withObject(chatId, users, 'info', '', (obj) => {
+        if (['m', 'R', 'P', 'C'].includes(a)) return openMenu(chatId, obj, a, cq.message?.message_id || null);
+        if (a === 'r') return infoRoom(chatId, obj, b);
+        if (a === 'k') return infoGroup(chatId, obj, b);
+        // i:n:<номер> — кнопка прежнего меню (список по названиям): показать новое
+        return ui.send(chatId, 'Меню обновлено.').then(() => showMenu(chatId, obj));
+      });
     }
+    if (kind === 'v') return withObject(chatId, users, 'info', '', (obj) => requestVideo(chatId, obj, [a, b].filter(Boolean).join(':'), users));
     if (kind === 'p') return runCommand(chatId, 'photo', a === 'a' ? 'все' : [a, b].filter(Boolean).join(':'), users);
     if (kind === 'a') return runCommand(chatId, 'alarm', a === 'on' ? 'активные' : 'все', users);
     if (kind === 'm') {
@@ -653,7 +796,7 @@ function createTelegramCommands({
     return had;
   }
 
-  return { command, text, callback, cancel, currentObject };
+  return { command, text, callback, cancel, currentObject, invalidate };
 }
 
-module.exports = { createTelegramCommands, keyboard, btn };
+module.exports = { createTelegramCommands, keyboard, btn, MENU, REPLY_KEYBOARD };

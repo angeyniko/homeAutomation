@@ -40,11 +40,15 @@ const COMMANDS = [
   { command: 'help', description: 'Справка' },
 ];
 
+const { REPLY_KEYBOARD } = require('./telegramCommands.js');
+
 const HELP_TEXT = [
   '<b>Что умеет бот</b>',
   '',
-  '/info — состояние объекта; без слов — кнопки выбора:',
+  'Кнопки под полем ввода: 📋 Всё · 🏠 Комнаты · 📊 Параметры',
+  '/info — меню состояния объекта (Всё, Комнаты, Параметры, Камеры); со словом — сразу ответ:',
   '   /info все · /info спальня · /info температура · /info камеры',
+  'В «Камерах»: 📷 — кадр, 🎬 — записать и прислать видео',
   '/set — изменить уставку или переключатель «Состояния устройств»:',
   '   кнопками или /set спальня температура 22.5 · /set гостиная насос on',
   '   изменение всегда подтверждается кнопкой',
@@ -261,9 +265,9 @@ function createTelegramService({
     return true;
   }
 
-  async function reply(chatId, text) {
+  async function reply(chatId, text, extra = {}) {
     try {
-      await bot.sendMessage(chatId, text);
+      await bot.sendMessage(chatId, text, extra);
       return true;
     } catch (e) {
       logger.logErrorMessage(`[telegramService] - reply(${chatId}): ${e.message}`);
@@ -324,7 +328,9 @@ function createTelegramService({
     return reply(
       chatId,
       `✅ Подключена учётная запись <b>${escapeHtml(user.username)}</b> (конфигурация <i>${escapeHtml(user.dID)}</i>).\n` +
-      'Уведомления этой конфигурации будут приходить в этот чат.\n/add — подключить ещё одну учётную запись.'
+      'Уведомления этой конфигурации будут приходить в этот чат.\n/add — подключить ещё одну учётную запись.\n' +
+      'Кнопки меню — под полем ввода; /help — все команды.',
+      { reply_markup: REPLY_KEYBOARD },
     );
   }
 
@@ -465,7 +471,26 @@ function createTelegramService({
     if (config.TELEGRAM_DEBUG) logger.logInfoMessage(`[telegramService] - DEBUG чат ${chatId}: ${what}`);
   }
 
+  // Время обработки обновления: TELEGRAM_DEBUG — каждое, иначе в журнал только долгие (> SLOW_UPDATE_MS)
+  const SLOW_UPDATE_MS = 5000;
   async function handleUpdate(update) {
+    const t0 = Date.now();
+    try {
+      return await routeUpdate(update);
+    } finally {
+      const ms = Date.now() - t0;
+      const chatId = update?.message?.chat?.id ?? update?.callback_query?.message?.chat?.id ?? '?';
+      const what = update?.callback_query ? `кнопка «${String(update.callback_query.data).slice(0, 40)}»`
+        : `«${String(update?.message?.text || '').slice(0, 20)}»`;
+      if (ms > SLOW_UPDATE_MS) {
+        logger.logInfoMessage(`[telegramService] - чат ${chatId}: ответ на ${what} занял ${(ms / 1000).toFixed(1)} с (медленная связь с Telegram?)`);
+      } else {
+        debug(chatId, `ответ на ${what}: ${ms} мс`);
+      }
+    }
+  }
+
+  async function routeUpdate(update) {
     if (update?.callback_query) return handleCallback(update.callback_query);
     const m = update?.message;
     if (!m || !m.chat || m.chat.type !== 'private' || typeof m.text !== 'string') {
@@ -728,12 +753,16 @@ function botUi(bot) {
       .catch((e) => { logger.logErrorMessage(`[telegramService] - send(${chatId}): ${e.message}`); return null; }),
     edit: (chatId, messageId, html, keyboard) => bot.editMessageText(chatId, messageId, html, markup(keyboard))
       .catch((e) => {
-        // «message is not modified» — значение не изменилось, это не ошибка
-        if (!/not modified/i.test(e.message)) logger.logErrorMessage(`[telegramService] - edit(${chatId}): ${e.message}`);
+        // «message is not modified» — значение не изменилось, это не ошибка (сообщение на месте)
+        if (/not modified/i.test(e.message)) return { notModified: true };
+        logger.logErrorMessage(`[telegramService] - edit(${chatId}): ${e.message}`);
         return null;
       }),
     photo: (chatId, jpeg, caption) => bot.sendPhoto(chatId, jpeg, { caption: escapeHtml(caption) })
       .catch((e) => { logger.logErrorMessage(`[telegramService] - photo(${chatId}): ${e.message}`); return null; }),
+    // photos = [{ jpeg, caption (HTML) }] — до 10 кадров одним альбомом
+    album: (chatId, photos) => (photos.length ? bot.sendMediaGroup(chatId, photos) : Promise.resolve(null))
+      .catch((e) => { logger.logErrorMessage(`[telegramService] - album(${chatId}): ${e.message}`); return null; }),
     answer: (id, text) => bot.answerCallbackQuery(id, text).catch(() => null),
   };
 }
@@ -764,7 +793,11 @@ function init({ forward, executeCommand } = {}) {
     requiredLevel: (request) => cfg.REQUIRED_LEVEL.post[request] ?? cfg.REQUIRED_LEVEL.post._default,
     contextStore: fileBlockStore(nc.TELEGRAM_CHATS_FILE),
     modes: require('./modeService.js').get(),
+    menuSettings: require('./telegramMenuService.js').get(),
+    clips: { record: (cameraId, users) => require('./motionClipService.js').recordOnDemand(cameraId, users) },
   });
+  // Видимость меню изменилась в приложении — меню объекта строится заново; свои названия — тоже
+  require('./telegramMenuService.js').get().onChange((dID) => commands.invalidate(dID));
   instance = createTelegramService({
     bot,
     userStore: require('./userStore.js'),

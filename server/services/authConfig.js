@@ -77,6 +77,7 @@ const REQUIRED_LEVEL = {
     modes: 1,          // режимы работы объекта — видят все
     cameraAlerts: 1,   // что делать при движении в кадре (видимые пользователю камеры)
     paramTitles: 1,    // свои названия параметров — нужны всем для плашек
+    telegramMenu: 3,   // что видно в меню Telegram-бота — настройка администратора объекта
   },
   post: {
     _default: 1,
@@ -88,6 +89,7 @@ const REQUIRED_LEVEL = {
     modes: 2,          // переключение режимов (Все дома, Охрана, Эко, Норма)
     cameraAlerts: 2,   // настройки камеры при движении: уведомление, кадр, видео, условия
     paramTitles: 3,    // переименование параметра — для всех пользователей объекта, как правка устройств
+    telegramMenu: 3,   // видимость комнат, параметров и камер в меню Telegram-бота
     addschedules: 2,
     delschedules: 2,
     updateschedules: 2,
@@ -162,6 +164,8 @@ module.exports = {
     'cameraAlerts',
     // Свои названия параметров рассылает paramTitleService
     'paramTitles',
+    // Видимость меню Telegram рассылает telegramMenuService (окнам уровня 3+)
+    'telegramMenu',
     // Правку устройств сервер сам передаёт Node-RED и ждёт ответа; описание рассылает deviceCatalog
     'devicesEdit',
     'devicesScan',
