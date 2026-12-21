@@ -7,7 +7,7 @@ const { createScenarioService } = require('../../services/scenarioService');
 
 const DATA = { settings: { tzOffsetMin: 180 }, scenarios: { a: { id: 'a' } } };
 
-function setup({ nred = 1 } = {}) {
+function setup({ nred = 1, engine, onChange } = {}) {
   const ws = (open = true) => ({ readyState: open ? WebSocket.OPEN : WebSocket.CLOSED, send: jest.fn() });
   const vue = { v1: ws(), v2: ws(), v3: ws(), v4: ws(false) };
   const red = Array.from({ length: nred }, () => ws());
@@ -27,7 +27,7 @@ function setup({ nred = 1 } = {}) {
     setEnabled: jest.fn(async (dID, id) => ({ id, data: DATA })),
     saveSettings: jest.fn(async () => ({ id: null, data: DATA })),
   };
-  return { svc: createScenarioService({ store, wsManager, auth }), vue, red, store };
+  return { svc: createScenarioService({ store, wsManager, auth, engine, onChange }), vue, red, store };
 }
 
 const parsed = (w) => JSON.parse(w.send.mock.calls[0][0]);
@@ -73,4 +73,27 @@ test('Node-RED подключился: сценарии есть — отпра�
   expect(await svc.sendToNodeRED('d1')).toBe(0);
   const none = setup({ nred: 0 });
   expect((await none.svc.applyChange('d1', 'delete', { id: 'a' })).delivered).toBe(0);
+});
+
+describe('выполняет сервер (AUTOMATION_ENGINE=server)', () => {
+  test('правка — в автоматику; Node-RED получает пустой набор с engine: server', async () => {
+    const onChange = jest.fn();
+    const { svc, red, vue } = setup({ engine: 'server', onChange });
+    await svc.applyChange('d1', 'create', { id: 'a' });
+    expect(onChange).toHaveBeenCalledWith('d1', DATA);
+    expect(parsed(vue.v1).payload).toEqual(DATA);
+    expect(parsed(red[0]).payload).toEqual({ settings: { tzOffsetMin: 180 }, scenarios: {}, engine: 'server' });
+  });
+
+  test('подключение Node-RED: пустой набор и без файла сценариев', async () => {
+    const { svc, red, store } = setup({ engine: 'server' });
+    store.read.mockResolvedValueOnce(null);
+    expect(await svc.sendToNodeRED('d1')).toBe(1);
+    expect(parsed(red[0]).payload).toEqual({ settings: {}, scenarios: {}, engine: 'server' });
+  });
+
+  test('ошибка автоматики не ломает правку', async () => {
+    const { svc } = setup({ engine: 'server', onChange: () => { throw new Error('x'); } });
+    await expect(svc.applyChange('d1', 'create', { id: 'a' })).resolves.toMatchObject({ id: 'a' });
+  });
 });

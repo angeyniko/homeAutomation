@@ -27,7 +27,7 @@ describe('Router — конфигурация маршрутов', () => {
   test('содержит все ожидаемые именованные маршруты', () => {
     const names = router.getRoutes().map(r => r.name).filter(Boolean);
     expect(names.sort()).toEqual(
-      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'Modes', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'TelegramMenu', 'Users'].sort(),
+      ['AccessDenied', 'AppProfile', 'AppSettings', 'ChangePassword', 'DashboardSettings', 'DeviceEditor', 'DeviceIr', 'DeviceNew', 'DeviceScan', 'Devices', 'Home', 'Login', 'Messages', 'Modes', 'RegulatorEditor', 'RegulatorNew', 'Regulators', 'ScenarioEditor', 'ScenarioNew', 'Scenarios', 'TelegramMenu', 'Users'].sort(),
     );
   });
 
@@ -71,9 +71,13 @@ describe('Router — конфигурация маршрутов', () => {
     { name: 'Devices',           path: '/devices',               requiredLevel: 3 },
     { name: 'Users',             path: '/users',                 requiredLevel: 3 },
     { name: 'TelegramMenu',      path: '/telegram',              requiredLevel: 3 },
+    { name: 'Regulators',        path: '/regulators',            requiredLevel: 2 },
+    { name: 'RegulatorNew',      path: '/regulators/new',        requiredLevel: 3 },
+    { name: 'RegulatorEditor',   path: '/regulators/rg_1',       requiredLevel: 3 },
     { name: 'DeviceScan',        path: '/devices/scan',          requiredLevel: 3 },
     { name: 'DeviceNew',         path: '/devices/new',           requiredLevel: 3 },
     { name: 'DeviceEditor',      path: '/devices/kitchen',       requiredLevel: 3 },
+    { name: 'DeviceIr',          path: '/devices/ac/ir',         requiredLevel: 3 },
   ])('маршрут $name ($path) требует вход и уровень $requiredLevel', ({ name, path, requiredLevel }) => {
     const resolved = router.resolve(path);
     expect(resolved.name).toBe(name);
@@ -95,7 +99,7 @@ describe('Главный экран — дочерние маршруты', () =
   const shell = () => routesArray.find(r => r.path === '/');
 
   test('дочерние маршруты: Home, DashboardSettings, сценарии, устройства, сообщения, профиль, AppSettings', () => {
-    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'Users', 'TelegramMenu', 'Messages', 'AppProfile', 'AppSettings']);
+    expect(shell().children.map(c => c.name)).toEqual(['Home', 'DashboardSettings', 'Scenarios', 'Modes', 'ScenarioNew', 'ScenarioEditor', 'Regulators', 'RegulatorNew', 'RegulatorEditor', 'Devices', 'DeviceScan', 'DeviceNew', 'DeviceEditor', 'DeviceIr', 'Users', 'TelegramMenu', 'Messages', 'AppProfile', 'AppSettings']);
   });
 
   test('профиль и настройки — внутри основного каркаса, заголовок шапки из meta.title', () => {
@@ -278,6 +282,7 @@ describe('маршруты сценариев', () => {
     expect(child('ScenarioNew').props({ query: {} })).toEqual({ template: 'empty' });
     expect(child('ScenarioEditor').props({ params: { id: 'sc_1' } })).toEqual({ scenarioId: 'sc_1' });
     expect(child('DeviceEditor').props({ params: { id: 'kitchen' } })).toEqual({ deviceId: 'kitchen' });
+    expect(child('DeviceIr').props({ params: { id: 'ac' } })).toEqual({ deviceId: 'ac' });
     expect(child('Scenarios').meta.title).toBe('Сценарии');
   });
 });

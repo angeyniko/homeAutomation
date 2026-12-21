@@ -158,6 +158,9 @@ NOTIFICATION_CHECK_INTERVAL_MS=10000   # как часто проверять у
 NOTIFICATION_MAX_ITEMS=200            # уведомлений на один dID
 #NOTIFICATION_MEDIA_DIR=              # кадры камер активных уведомлений (по умолчанию $DATA_DIR/notification_media)
 
+# ── Автоматика: сценарии и регуляторы (docs/scenarios.md) ──────────────
+AUTOMATION_ENGINE=server              # server — выполняет сервер (по умолчанию); nodered — по-старому, движок Node-RED (переходный выключатель)
+
 # ── Telegram (настройка — docs/telegram.md) ────────────────────────────
 TELEGRAM_ENABLED=false
 TELEGRAM_BOT_TOKEN=                # токен от @BotFather

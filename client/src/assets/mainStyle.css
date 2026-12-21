@@ -1417,6 +1417,24 @@ nav a.router-link-exact-active {
 .modes-strip-item--guard { color: var(--red); }
 .modes-strip-item--none { font-weight: 400; opacity: 0.7; }
 
+/* --- 6.3а Регулирование (RegulatorList.vue, RegulatorEditor.vue, RegulatorChannel.vue): строка состояния --- */
+.regulator-state {
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.5rem;
+  border-left: 3px solid var(--sensor-gray);
+  background: var(--glass);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.regulator-state--heat { border-left-color: var(--tone-warm); }
+.regulator-state--cool { border-left-color: var(--tone-cool); }
+.regulator-state--problem { border-left-color: var(--red); color: var(--red); }
+.regulator-period-row { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.regulator-period-row input[type="text"] { width: 8rem; }
+/* Строка регулятора на карточке комнаты (MainBody): действующая уставка и что делает */
+.regulator-room-line { margin: 0.2rem 0 0; font-size: 0.85rem; opacity: calc(0.85 + var(--glass-muted-lift, 0)); }
+
 /* ===== 7. POPUP И ВЫПАДАЮЩЕЕ МЕНЮ ===== */
 /* Окна сообщений (PopupMenu.vue) и уведомлений (NotificationPopup.vue) — в стиле экранов приложения:
    тёмное стекло, светлый текст, заголовок шрифтом шапки, оранжевая линия под заголовком, оранжевая кнопка.
@@ -2511,6 +2529,13 @@ select.device-input option { color: #000; }
 .device-errors li:first-child { font-weight: 600; }
 .device-found { cursor: default; }
 .device-sample { margin: 0; padding-left: 1.1rem; font-size: 0.8rem; opacity: 0.8; overflow-wrap: anywhere; font-family: monospace; }
+/* ИК-коды передатчика (DeviceIr, /devices/:id/ir): строка кода — имя, состояние, кнопки */
+.device-ir-row { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 0.3rem 0; border-bottom: 1px solid var(--glass-strong); }
+.device-ir-row:last-child { border-bottom: none; }
+.device-ir-name { font-family: monospace; font-size: 0.9rem; flex: 1; min-width: 7rem; }
+.device-ir-state { font-size: 0.8rem; opacity: calc(0.75 + var(--glass-muted-lift, 0)); }
+.device-ir-state--ok { color: var(--green); opacity: 1; }
+.device-ir-wait { border-left: 4px solid var(--violet); display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.8rem; }
 
 /* Пользователи (UserList, /users): карточки — .settings-group, строки — .profile-row, формы — .login-form */
 .users-card--disabled { opacity: 0.7; }

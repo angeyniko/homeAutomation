@@ -5,6 +5,8 @@
 // Точка ищется по request|room|item_name; чужие точки (Modbus, без записи) пропускаются.
 // Значение: проверка min/max → обратный пересчёт (−offset, ÷scale) → set.map (или обратный map) →
 // set.field ? { [field]: значение } : значение.
+// ИК-точка (ir): значение → имя кода (карта или шаблон temp{value}) → код из global irCodes (файл
+// ir_codes.json) → { [ir.send]: код } в топик передатчика; нет кода — команда пропущена с замечанием.
 // Выход 1 → «В MQTT»; выход 2 → «В сервер» (только set.echo: устройство не присылает состояние само).
 // @include _common
 
@@ -44,6 +46,24 @@ if (point.type === 'bool') {
     node.warn(`${where}: ${value} вне диапазона ${point.min ?? '…'}..${point.max ?? '…'} — команда пропущена`);
     return null;
   }
+}
+
+// ИК-передатчик: выученный код вместо значения
+if (point.ir) {
+  const name = irCodeFor(point, value);
+  const code = name && ((global.get('irCodes') || {})[point.device] || {})[name];
+  if (!code) {
+    const why = name ? `ИК-код «${name}» не выучен (приложение: Устройства → ИК-коды)` : `для значения ${JSON.stringify(value)} нет ИК-кода в ir`;
+    node.warn(`${where}: ${why} — команда пропущена`);
+    node.status({ fill: 'red', shape: 'ring', text: `${where}: нет кода ${name || value}` });
+    return null;
+  }
+  getState().last[point.key] = { value, ts: Date.now() };
+  node.status({ fill: 'blue', shape: 'dot', text: `${where} ← ИК ${name}` });
+  return [
+    { topic: point.set.topic, payload: { [point.set.field]: code }, qos: point.set.qos, retain: false },
+    { payload: postFor(nr, point, value) },
+  ];
 }
 
 // Значение для устройства

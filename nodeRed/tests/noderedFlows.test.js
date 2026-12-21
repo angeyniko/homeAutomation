@@ -637,7 +637,7 @@ describe('Поиск устройств', () => {
   test('команда сервера post/devicesScan — на выход 6 «Разбора сообщений сервера»', () => {
     const { run } = loaded();
     const r = run('Разбор сообщений сервера', { payload: JSON.stringify({ type: 'post', request: 'devicesScan', name: 'igumen', payload: { action: 'start' } }) }).result;
-    expect(r.map((x) => (x ? 1 : 0))).toEqual([0, 0, 0, 0, 0, 1]);
+    expect(r.map((x) => (x ? 1 : 0))).toEqual([0, 0, 0, 0, 0, 1, 0]);
   });
 
   test('старт: подписка на # вместе с топиками устройств, ход — на сервер', () => {
@@ -720,5 +720,212 @@ describe('Поиск устройств', () => {
     expect(stopped.payload.payload.topics).toHaveLength(1);
     const [, again] = start(rt).result;
     expect(again.payload.payload.topics).toHaveLength(0); // новый поиск — с нуля
+  });
+});
+
+describe('ИК-передатчик и безопасные значения', () => {
+  const AC = {
+    dID: 'igumen',
+    rooms: { room02: { title: 'Спальня' } },
+    devices: [
+      { id: 'ac', title: 'Кондиционер', topic: 'zigbee2mqtt/ufo_r11', room: 'room02', ir: true, points: [
+        { request: 'system', item_name: 'aAcPower', type: 'bool', ir: { true: 'power_on', false: 'power_off' }, safe: false },
+        { request: 'system', item_name: 'aAcMode', type: 'str', ir: { cool: 'mode_cool', heat: 'mode_heat' } },
+        { request: 'setpoints', item_name: 'sAcTemp', min: 16, max: 30, ir: 'temp{value}' },
+      ] },
+      { id: 'pump', topic: 'stat/pump/POWER', room: 'room02', points: [
+        { request: 'system', item_name: 'aPump02', type: 'bool', safe: 'OFF', set: { topic: 'cmnd/pump/POWER', map: { true: 'ON', false: 'OFF' } } },
+        { item_name: 'dTemp02', safe: 5 },
+      ] },
+    ],
+  };
+  let clock;
+  beforeEach(() => { clock = 1_000_000; jest.spyOn(Date, 'now').mockImplementation(() => clock); });
+  afterEach(() => jest.restoreAllMocks());
+
+  const cmd = (request, payload) => ({ payload: { type: 'post', request, name: 'igumen', payload } });
+  const ir = (rt, payload) => rt.run('ИК-коды', cmd('devicesIr', { reqId: 'q1', ...payload })).result;
+
+  test('разбор: ИК-точки управляемые, не читаются из MQTT; топик передатчика — для выученного кода; описание с именами кодов', () => {
+    const rt = loaded(AC);
+    const nr = rt.global.get('nr');
+    expect(nr.byTopic['zigbee2mqtt/ufo_r11']).toEqual(['ir|ac']);
+    expect(nr.points['system|room02|aAcPower'].set).toEqual({ topic: 'zigbee2mqtt/ufo_r11/set', field: 'ir_code_to_send', map: null, qos: 1, retain: false, echo: true });
+    expect(nr.safeAfterMs).toBe(300000);
+    const dev = nr.manifest.devices[0];
+    expect(dev.ir).toBe(true);
+    expect(dev.points[0]).toMatchObject({ writable: true, ir: ['power_on', 'power_off'], safe: false });
+    expect(dev.points[2].ir).toHaveLength(15);
+    expect(dev.points[2].ir[0]).toBe('temp16');
+    expect(nr.manifest.devices[1].points[0].safe).toBe(false);
+    // safe у датчика (без записи) — замечание
+    expect(rt.summary.warnings).toEqual([expect.stringMatching(/dTemp02: safe только для управляемой точки/)]);
+  });
+
+  test('разбор: ошибки ir', () => {
+    const rt = loaded({ dID: 'igumen', rooms: { r: {} }, devices: [
+      { id: 'x', topic: 'x', room: 'r', points: [{ item_name: 'aX', request: 'system', ir: { on: 'a' } }] },
+      { id: 'y', topic: 'y', room: 'r', ir: true, points: [
+        { item_name: 'aY', request: 'system', type: 'bool', ir: { true: 'bad name' } },
+        { item_name: 'sY', request: 'setpoints', type: 'bool', ir: 't{value}' },
+        { item_name: 'sZ', request: 'setpoints', type: 'num', min: 0, max: 5, safe: 9, set: true },
+      ] },
+      { id: 'z', topic: 'z/+', room: 'r', ir: { learned: 'code' }, points: [{ item_name: 'dZ' }] },
+    ] });
+    const w = rt.summary.warnings.join('\n');
+    expect(w).toMatch(/aX: ir у точки, но устройство не ИК-передатчик/);
+    expect(w).toMatch(/aY: имя ИК-кода/);
+    expect(w).toMatch(/sY: ir-шаблон — для числа/);
+    expect(w).toMatch(/sZ: safe 9 не подходит точке \(num, 0..5\)/);
+    expect(w).toMatch(/устройство z: у ИК-передатчика нельзя \+ и #/);
+  });
+
+  test('обучение: команда learn → передатчик в режим обучения; выученный код — в файл, ответ — на сервер', () => {
+    const rt = loaded(AC);
+    rt.run('ИК-коды', { topic: 'irFile', error: { message: 'ENOENT' } });
+    const [mq, wait] = ir(rt, { action: 'learn', device: 'ac', code: 'power_on' });
+    expect(mq).toEqual({ topic: 'zigbee2mqtt/ufo_r11/set', payload: { learn_ir_code: true }, qos: 1, retain: false });
+    expect(wait.payload).toEqual({ type: 'init', request: 'devicesIr', payload: {
+      reqId: 'q1', action: 'learn', device: 'ac', code: 'power_on', state: 'waiting', until: new Date(clock + 60000).toISOString(), codes: { ac: [] } } });
+    // чужое сообщение без кода — ничего
+    expect(rt.run('ИК-коды', pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/ufo_r11', payload: '{"linkquality":90}' }).result)).result).toBeNull();
+    const data = pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/ufo_r11', payload: '{"learned_ir_code":"CODE-ON"}' }).result);
+    expect(rt.run('Нормализация', data).result).toEqual([null, null]); // точки передатчика не читаются
+    const [, saved, file] = rt.run('ИК-коды', data).result;
+    expect(saved.payload.payload).toMatchObject({ state: 'saved', code: 'power_on', codes: { ac: ['power_on'] } });
+    expect(file.filename).toBe('/home/webApp/nodered/ir_codes.json');
+    expect(JSON.parse(file.payload)).toEqual({ ac: { power_on: 'CODE-ON' } });
+    expect(rt.global.get('irCodes')).toEqual({ ac: { power_on: 'CODE-ON' } });
+    // ожидания больше нет: повторный код не записывается
+    expect(rt.run('ИК-коды', data).result).toBeNull();
+  });
+
+  test('обучение: нет кода за learnTimeoutSec — timeout; отмена; send и delete; ошибки', () => {
+    const rt = loaded(AC);
+    rt.run('ИК-коды', { topic: 'irFile', payload: JSON.stringify({ ac: { power_on: 'C1', temp22: 'C22' } }) });
+    ir(rt, { action: 'learn', device: 'ac', code: 'power_off' });
+    expect(rt.run('ИК-коды', { topic: 'tick' }).result).toBeNull();
+    clock += 61000;
+    const [, timeout] = rt.run('ИК-коды', { topic: 'tick' }).result;
+    expect(timeout.payload.payload).toMatchObject({ state: 'timeout', code: 'power_off', error: expect.stringMatching(/Код не получен/) });
+    ir(rt, { action: 'learn', device: 'ac', code: 'power_off' });
+    expect(ir(rt, { action: 'cancel', device: 'ac' })[1].payload.payload.state).toBe('cancelled');
+    expect(rt.flowOf('2. Устройства').get('irPending')).toBeNull();
+
+    const [mq, sent] = ir(rt, { action: 'send', device: 'ac', code: 'temp22' });
+    expect(mq.payload).toEqual({ ir_code_to_send: 'C22' });
+    expect(sent.payload.payload.state).toBe('sent');
+    const [, del, file] = ir(rt, { action: 'delete', device: 'ac', code: 'temp22' });
+    expect(del.payload.payload).toMatchObject({ state: 'deleted', codes: { ac: ['power_on'] } });
+    expect(JSON.parse(file.payload)).toEqual({ ac: { power_on: 'C1' } });
+    expect(ir(rt, { action: 'list' })[1].payload.payload).toMatchObject({ state: 'list', codes: { ac: ['power_on'] } });
+    expect(ir(rt, { action: 'send', device: 'ac', code: 'temp22' })[1].payload.payload).toMatchObject({ state: 'error', error: 'Код «temp22» не выучен' });
+    expect(ir(rt, { action: 'learn', device: 'pump', code: 'x' })[1].payload.payload.error).toMatch(/не ИК-передатчик/);
+    expect(ir(rt, { action: 'learn', device: 'ac', code: 'a b' })[1].payload.payload.error).toMatch(/Имя кода/);
+  });
+
+  test('сервер → «ИК-коды»: седьмой выход разбора сообщений; проводка вкладки', () => {
+    const rt = loaded(AC);
+    const r = rt.run('Разбор сообщений сервера', { payload: JSON.stringify({ type: 'post', request: 'devicesIr', name: 'igumen', payload: {} }) }).result;
+    expect(r.map((x) => (x ? 1 : 0))).toEqual([0, 0, 0, 0, 0, 0, 1]);
+    const node = (name) => flows.find((n) => n.name === name && n.type !== 'link in' && n.type !== 'link out');
+    expect(byId.get(node('Разбор сообщений сервера').wires[6][0]).links.map((l) => byId.get(byId.get(l).wires[0][0]).name)).toEqual(['ИК-коды']);
+    expect(node('Путь к ИК-кодам').wires[0]).toEqual([node('Чтение ИК-кодов').id]);
+    expect(rt.run('Путь к ИК-кодам', {}).result).toMatchObject({ filename: '/home/webApp/nodered/ir_codes.json', topic: 'irFile' });
+  });
+
+  test('команда ИК-точке: значение → код; нет кода — пропуск; echo на сервер', () => {
+    const rt = loaded(AC);
+    rt.run('ИК-коды', { topic: 'irFile', payload: JSON.stringify({ ac: { power_on: 'C-ON', temp22: 'C22', mode_cool: 'C-COOL' } }) });
+    const on = rt.run('Команда → устройство', cmd('system', { room: 'room02', item_name: 'aAcPower', value: true }));
+    expect(on.result[0]).toEqual({ topic: 'zigbee2mqtt/ufo_r11/set', payload: { ir_code_to_send: 'C-ON' }, qos: 1, retain: false });
+    expect(on.result[1].payload.payload).toMatchObject({ item_name: 'aAcPower', item_value: true });
+    expect(rt.run('Команда → устройство', cmd('setpoints', { room: 'room02', setKey: 'sAcTemp', value: 22 })).result[0].payload).toEqual({ ir_code_to_send: 'C22' });
+    expect(rt.run('Команда → устройство', cmd('system', { room: 'room02', item_name: 'aAcMode', value: 'cool' })).result[0].payload).toEqual({ ir_code_to_send: 'C-COOL' });
+    const off = rt.run('Команда → устройство', cmd('system', { room: 'room02', item_name: 'aAcPower', value: false }));
+    expect(off.result).toBeNull();
+    expect(off.node.warn).toHaveBeenCalledWith(expect.stringMatching(/ИК-код «power_off» не выучен/));
+    const half = rt.run('Команда → устройство', cmd('setpoints', { room: 'room02', setKey: 'sAcTemp', value: 22.5 }));
+    expect(half.result).toBeNull();
+    expect(half.node.warn).toHaveBeenCalledWith(expect.stringMatching(/для значения 22.5 нет ИК-кода/));
+  });
+
+  test('безопасные значения: нет связи с сервером safeAfterSec → один раз команды safe; связь вернулась — сброс', () => {
+    const rt = loaded(AC);
+    const tick = () => rt.run('Опрос и связь', {});
+    const safeCmds = (r) => (r.result && r.result[3] ? r.result[3].map((m) => m.payload) : []);
+    rt.run('Подключение к серверу', { status: { fill: 'green' } });
+    clock += 600000;
+    expect(safeCmds(tick())).toEqual([]); // связь есть
+    rt.run('Подключение к серверу', { status: { fill: 'red' } });
+    clock += 299000;
+    expect(safeCmds(tick())).toEqual([]);
+    clock += 2000;
+    const t = tick();
+    expect(safeCmds(t)).toEqual([
+      { type: 'post', request: 'system', name: 'igumen', payload: { room: 'room02', item_name: 'aAcPower', setKey: 'aAcPower', value: false, source: 'safe' } },
+      { type: 'post', request: 'system', name: 'igumen', payload: { room: 'room02', item_name: 'aPump02', setKey: 'aPump02', value: false, source: 'safe' } },
+    ]);
+    expect(t.node.warn).toHaveBeenCalledWith(expect.stringMatching(/безопасные значения: aAcPower=false, aPump02=false/));
+    expect(t.node.status).toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining('сервер недоступен — безопасные значения') }));
+    // команда проходит обычный путь «Команда → устройство»
+    const [mq] = rt.run('Команда → устройство', { payload: safeCmds(t)[1] }).result;
+    expect(mq).toEqual({ topic: 'cmnd/pump/POWER', payload: 'OFF', qos: 1, retain: false });
+    // повторно и после перечитывания конфигурации — не отправляются
+    expect(safeCmds(tick())).toEqual([]);
+    rt.run('Сброс состояния', {});
+    expect(safeCmds(tick())).toEqual([]);
+    // связь вернулась и снова пропала
+    rt.run('Подключение к серверу', { status: { fill: 'green' } });
+    tick();
+    rt.run('Подключение к серверу', { status: { fill: 'red' } });
+    clock += 301000;
+    expect(safeCmds(tick())).toHaveLength(2);
+  });
+
+  test('безопасные значения: без подключения к серверу с запуска; safeAfterSec 0 — выключено', () => {
+    const rt = loaded(AC);
+    rt.run('Сброс состояния', {}); // как после загрузки конфигурации: отсчёт с запуска
+    clock += 301000;
+    expect(rt.run('Опрос и связь', {}).result[3]).toHaveLength(2);
+    const off = loaded({ ...AC, defaults: { safeAfterSec: 0 } });
+    clock += 1000000;
+    const r = off.run('Опрос и связь', {}).result;
+    expect(r === null || r[3] === null).toBe(true);
+  });
+
+  test('несколько передатчиков: коды у каждого свои; новое обучение отменяет прежнее ожидание', () => {
+    const two = { ...AC, devices: [...AC.devices, { id: 'ac2', topic: 'zigbee2mqtt/ufo_hall', room: 'room02', ir: true, points: [
+      { request: 'system', item_name: 'aAcPower2', type: 'bool', ir: { true: 'power_on', false: 'power_off' } },
+    ] }] };
+    const rt = loaded(two);
+    rt.run('ИК-коды', { topic: 'irFile', payload: JSON.stringify({ ac: { power_on: 'A-ON' }, ac2: { power_on: 'B-ON' } }) });
+    const send = (item) => rt.run('Команда → устройство', cmd('system', { room: 'room02', item_name: item, value: true })).result[0];
+    expect(send('aAcPower')).toMatchObject({ topic: 'zigbee2mqtt/ufo_r11/set', payload: { ir_code_to_send: 'A-ON' } });
+    expect(send('aAcPower2')).toMatchObject({ topic: 'zigbee2mqtt/ufo_hall/set', payload: { ir_code_to_send: 'B-ON' } });
+
+    ir(rt, { action: 'learn', device: 'ac', code: 'power_off' });
+    const [mq, replies] = rt.run('ИК-коды', cmd('devicesIr', { reqId: 'q2', action: 'learn', device: 'ac2', code: 'power_off' })).result;
+    expect(mq.topic).toBe('zigbee2mqtt/ufo_hall/set');
+    expect(replies.map((m) => [m.payload.payload.device, m.payload.payload.state])).toEqual([['ac', 'cancelled'], ['ac2', 'waiting']]);
+    // код от первого передатчика уже не ждём, от второго — сохраняется в его раздел
+    expect(rt.run('ИК-коды', pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/ufo_r11', payload: '{"learned_ir_code":"X"}' }).result)).result).toBeNull();
+    const [, saved, file] = rt.run('ИК-коды', pre(rt.run('Предобработка MQTT', { topic: 'zigbee2mqtt/ufo_hall', payload: '{"learned_ir_code":"B-OFF"}' }).result)).result;
+    expect(saved.payload.payload).toMatchObject({ device: 'ac2', state: 'saved', codes: { ac: ['power_on'], ac2: ['power_off', 'power_on'] } });
+    expect(JSON.parse(file.payload)).toEqual({ ac: { power_on: 'A-ON' }, ac2: { power_on: 'B-ON', power_off: 'B-OFF' } });
+  });
+
+  test('пример из README и ir_codes.example.json: все коды точек выучены', () => {
+    const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
+    const dev = JSON.parse(readme.match(/```json\n(\{ "id": "ufo_r11"[\s\S]*?)```/)[1]);
+    const rt = loaded({ dID: 'igumen', rooms: { room02: { title: 'Спальня' } }, devices: [dev] });
+    expect(rt.summary.warnings).toEqual([]);
+    const file = fs.readFileSync(path.join(__dirname, '../ir_codes.example.json'), 'utf8');
+    rt.run('ИК-коды', { topic: 'irFile', payload: file });
+    const learned = new Set(Object.keys(JSON.parse(file).ufo_r11));
+    const needed = rt.global.get('nr').manifest.devices[0].points.flatMap((p) => p.ir);
+    expect(needed.filter((c) => !learned.has(c))).toEqual([]);
+    const r = rt.run('Команда → устройство', cmd('setpoints', { room: 'room02', setKey: 'sAcTemp', value: 22 })).result;
+    expect(r[0]).toMatchObject({ topic: 'zigbee2mqtt/ufo_r11/set', payload: { ir_code_to_send: expect.stringMatching(/^BREjuhF/) } });
   });
 });

@@ -150,6 +150,9 @@ export default {
         case 'scenarios':
           this.$router.push('/scenarios');
           break;
+        case 'regulators':
+          this.$router.push('/regulators');
+          break;
         case 'messages':
           this.$router.push('/messages');
           break;

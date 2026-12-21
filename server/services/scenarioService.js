@@ -6,8 +6,11 @@
 //                                   └─▶ post/scenarios     — соединениям Node-RED этого dID
 //   Node-RED init/init_ws ─▶ sendToNodeRED: файл есть — Node-RED получает сценарии целиком
 //
-// Выполняет сценарии Node-RED (вкладка «4. Сценарии», репозиторий nRed): он хранит копию в
-// своём файле и работает без сервера. Нет файла на сервере — Node-RED работает по своему файлу.
+// Выполняет сценарии сервер (automationService.js, AUTOMATION_ENGINE=server — по умолчанию):
+// правка сразу уходит в автоматику (onChange), а Node-RED получает пустой набор с engine: 'server' —
+// его движок останавливается (два движка сразу не работают).
+// AUTOMATION_ENGINE=nodered — по-старому: выполняет Node-RED (вкладка «4. Сценарии»), он хранит копию
+// в своём файле; нет файла на сервере — Node-RED работает по своему файлу.
 'use strict';
 
 const WebSocket = require('ws');
@@ -15,7 +18,7 @@ const logger = require('./logger.js');
 
 const VIEW_LEVEL = 2; // как get/scenarios в REQUIRED_LEVEL
 
-function createScenarioService({ store, wsManager, auth }) {
+function createScenarioService({ store, wsManager, auth, engine = 'nodered', onChange = () => {} }) {
   function send(ws, raw) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(raw);
@@ -40,7 +43,9 @@ function createScenarioService({ store, wsManager, auth }) {
 
   // При NODERED_ENABLED=false соединений Node-RED нет — отправлять некому
   function pushToNodeRED(dID, data) {
-    const raw = JSON.stringify({ type: 'post', request: 'scenarios', name: dID, payload: data, time: new Date().toString() });
+    // Сервер выполняет сам: Node-RED — пустой набор, его движок молчит
+    const payload = engine === 'server' ? { settings: data?.settings || {}, scenarios: {}, engine: 'server' } : data;
+    const raw = JSON.stringify({ type: 'post', request: 'scenarios', name: dID, payload, time: new Date().toString() });
     let sent = 0;
     for (const { clientId, connection } of wsManager.getUserConnections('nRED_connections', dID)) {
       try {
@@ -49,14 +54,16 @@ function createScenarioService({ store, wsManager, auth }) {
         logger.logErrorMessage(`[scenarioService] - scenarios → NodeRED ${clientId}: ${e.message}`);
       }
     }
-    if (!sent) logger.logInfoMessage(`[scenarioService] - ${dID}: Node-RED не подключён, сценарии уйдут при подключении`);
+    if (!sent && engine !== 'server') logger.logInfoMessage(`[scenarioService] - ${dID}: Node-RED не подключён, сценарии уйдут при подключении`);
     return sent;
   }
 
   // Node-RED подключился (init/init_ws): сценарии сервера, если они есть
+  // Сервер выполняет сам — Node-RED получает пустой набор всегда, даже без файла сценариев
+  // (иначе он продолжил бы работать по своей копии)
   async function sendToNodeRED(dID) {
     const data = await store.read(dID);
-    if (!data) return 0;
+    if (!data && engine !== 'server') return 0;
     return pushToNodeRED(dID, data);
   }
 
@@ -77,6 +84,11 @@ function createScenarioService({ store, wsManager, auth }) {
     }
     broadcastToVue(dID, result.data);
     const delivered = pushToNodeRED(dID, result.data);
+    try {
+      Promise.resolve(onChange(dID, result.data)).catch((e) => logger.logErrorMessage(`[scenarioService] - автоматика ${dID}: ${e.message}`));
+    } catch (e) {
+      logger.logErrorMessage(`[scenarioService] - автоматика ${dID}: ${e.message}`);
+    }
     logger.logInfoMessage(`[scenarioService] - ${dID}: ${action} ${result.id || ''} (${actor?.username || '—'}), Node-RED: ${delivered}`);
     return { ...result, delivered };
   }
@@ -92,6 +104,8 @@ function get() {
       store: require('./scenarioStore.js').createScenarioStore(),
       wsManager: require('../classes/wsManager.js'),
       auth: require('./auth.js'),
+      engine: require('./automationService.js').engineFromEnv(),
+      onChange: (dID, data) => require('./automationService.js').get().onScenarios(dID, data),
     });
   }
   return instance;

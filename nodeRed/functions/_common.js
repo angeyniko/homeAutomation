@@ -38,6 +38,23 @@ function modesFilePath() {
   return env.get('NR_MODES_FILE') || `${devicesFilePath().replace(/[^/]*$/, '')}modes.json`;
 }
 
+// Выученные ИК-коды: NR_IR_CODES_FILE, иначе ir_codes.json рядом с devices.json.
+// { "<id устройства>": { "<имя кода>": "<код>" } } — пишет узел «ИК-коды» (обучение из приложения).
+function irCodesFilePath() {
+  return env.get('NR_IR_CODES_FILE') || `${devicesFilePath().replace(/[^/]*$/, '')}ir_codes.json`;
+}
+
+// Имя ИК-кода для значения точки (null — для значения кода нет)
+function irCodeFor(point, value) {
+  if (!point.ir) return null;
+  if (point.ir.map) {
+    const name = point.ir.map[String(value)];
+    return name === undefined ? null : name;
+  }
+  if (point.type === 'num' && !Number.isInteger(value)) return null;
+  return point.ir.template.replace('{value}', String(value));
+}
+
 // Рабочая копия devices.json — последний удачно разобранный файл (рядом с ним)
 function lastGoodFilePath() {
   return devicesFilePath().replace(/(\.json)?$/, '.last-good.json');

@@ -5,6 +5,7 @@
 // поэтому в файл попадает только последнее значение каждого датчика.
 // processAllQueues() вызывается по таймеру из serverapp.js; запись не чаще раза в 5 с,
 // после 3 неудачных повторов (ошибка или результат не 'ok') сообщение удаляется.
+// onDeviceMessage(fn) — наблюдатель: каждое значение сразу, до записи в файл (автоматика объекта).
 'use strict';
 
 const { handlePostNodeRED } = require('./messageHandlers.js');
@@ -18,7 +19,21 @@ const clientLocks = new Set();  // dID, очередь которого сейч
 
 const queueKey = (m) => `${m.type}|${m.name}|${m.request}|${m.payload?.room}|${m.payload?.item_name}`;
 
+const observers = [];
+
+function onDeviceMessage(fn) {
+  observers.push(fn);
+  return () => observers.splice(observers.indexOf(fn), 1);
+}
+
 function addMessageToQueue(clientId, message) {
+  for (const fn of observers) {
+    try {
+      fn(clientId, message);
+    } catch (e) {
+      logger.logErrorMessage(`[messageStore] - наблюдатель значений: ${e.message}`);
+    }
+  }
   if (!messageQueue.has(clientId)) messageQueue.set(clientId, new Map());
   const queue = messageQueue.get(clientId);
   const key = queueKey(message);
@@ -86,5 +101,6 @@ async function processAllQueues() {
 module.exports = {
   messageQueue,
   addMessageToQueue,
+  onDeviceMessage,
   processAllQueues,
 };

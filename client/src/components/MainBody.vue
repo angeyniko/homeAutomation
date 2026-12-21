@@ -18,6 +18,13 @@
           <span class="room-group-title">{{ group.header }}</span>
           <span class="room-group-arrow">›</span>
         </div>
+        <!-- Регуляторы комнаты (уровень 2+): «21,4 °C → 20 (22 −2 Ночь) · нагрев» -->
+        <p
+          v-for="reg in regulatorLines(group.roomKey)"
+          :key="reg.id"
+          class="regulator-room-line"
+          :data-test="`regulator-line-${reg.id}`"
+        >🎯 {{ reg.line }}</p>
         <div class="room-group-items">
           <MainBodyValue
             v-for="item in group.items"
@@ -50,6 +57,7 @@ import logger from '../store/modules/logger.js';
 import { parseMoscowDate } from '@/utils/timeUtils';
 import { COMMON_KEY, DEFAULT_TAB, TAB_KEYS, getTab } from '@/utils/mainTabs';
 import { notificationId } from '@/store/modules/notifications';
+import { describeState } from '@/utils/regulatorModel';
 
 // Настраивать уведомления может пользователь уровня 2 и выше (как и сервер: post/notification)
 const NOTIFICATION_EDIT_LEVEL = 2;
@@ -58,6 +66,7 @@ const STRIP_DIGITS = /\d+$/;
 const ROOM_KEY_RE = /^room\d+$/;
 const DOUBLE_CLICK_DELAY = 300;
 const CLOCK_TICK = 30 * 1000; // обновление подписей «N мин назад»
+const REGULATOR_POLL_MS = 60 * 1000; // состояние регуляторов для строки на карточке комнаты
 
 export default {
   name: 'MainBody',
@@ -88,6 +97,7 @@ export default {
     ...mapGetters('sortParams', ['getSensorTitle', 'getUnit']),
     ...mapGetters(['dID', 'level', 'typeSettingsKey', 'showSetpoint']),
     ...mapGetters('notifications', { isNotificationActive: 'isActive', notificationItemOf: 'itemOf' }),
+    ...mapGetters('regulators', { regulatorRoomStates: 'roomStates' }),
     currentTab() {
       return getTab(this.activeTab);
     },
@@ -123,15 +133,29 @@ export default {
 
   mounted() {
     this.clockTimer = setInterval(() => { this.now = Date.now(); }, CLOCK_TICK);
+    // Состояние регуляторов для строки на карточке комнаты — раз в минуту (уровень 2+)
+    if ((this.level || 0) >= 2) {
+      this.pollRegulators();
+      this.regulatorTimer = setInterval(this.pollRegulators, REGULATOR_POLL_MS);
+    }
   },
 
   beforeUnmount() {
     clearInterval(this.clockTimer);
+    clearInterval(this.regulatorTimer);
     clearTimeout(this.doubleClickTimer);
   },
 
   methods: {
     ...mapActions('sortParams', ['setLimits']),
+
+    pollRegulators() {
+      this.$store.dispatch('regulators/requestState').catch((e) => logger.warn('[MainBody] состояние регуляторов:', e.message));
+    },
+    regulatorLines(room) {
+      if (!room) return [];
+      return this.regulatorRoomStates(room).map((st) => ({ id: st.id, line: `${st.title}: ${describeState(st, st.kind).line}` }));
+    },
     ...mapActions(['updateSettingsData', 'updatePayloadData']),
 
     async retryLoad() {

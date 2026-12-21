@@ -65,8 +65,11 @@ const REQUIRED_LEVEL = {
     statistics: 1,
     schedules: 2,
     scenarios: 2,
+    scenariosState: 2,
+    regulators: 2,
     devices: 2,
     devicesScan: 3,
+    devicesIr: 3,
     notification: 1,
     notificationStatus: 1,
     notificationSnapshot: 1,
@@ -95,6 +98,7 @@ const REQUIRED_LEVEL = {
     updateschedules: 2,
     notification: 2,
     scenarios: 2,
+    regulators: 3,     // регуляторы управляют отоплением и охлаждением — настраивает администратор объекта
     addstatistics: 2,
     delstatistics: 2,
     updatestatistics: 2,
@@ -106,6 +110,7 @@ const REQUIRED_LEVEL = {
     resetUserPassword: 3,
     devicesEdit: 3,
     devicesScan: 3,
+    devicesIr: 3,
   },
 };
 
@@ -158,6 +163,8 @@ module.exports = {
     // Конфигурацию уведомлений и сценариев рассылают службы после записи (всем, включая автора;
     // сценарии — ещё и Node-RED)
     'notification', 'scenarios',
+    // Регуляторы рассылает regulatorService (Vue объекта), выполняет сервер
+    'regulators',
     // Режимы рассылает modeService (всем Vue объекта и Node-RED)
     'modes',
     // Настройки камер при движении рассылает cameraAlertService (каждой сессии — её камеры)
@@ -169,5 +176,6 @@ module.exports = {
     // Правку устройств сервер сам передаёт Node-RED и ждёт ответа; описание рассылает deviceCatalog
     'devicesEdit',
     'devicesScan',
+    'devicesIr',
   ]),
 };

@@ -331,6 +331,15 @@ describe('сценарии с сервера', () => {
     expect(dump.payload).toMatchObject({ source: 'server', scenarios: [expect.objectContaining({ id: 'evening', active: true }), expect.objectContaining({ id: 'other' })] });
   });
 
+  test('engine: server — сервер выполняет сам: пустой набор, команд нет, файл не исполняется', () => {
+    const rt = runtime({ NR_DEVICES_FILE: '/webApp/nRed/devices.json' });
+    at('19:00');
+    const r = rt.engine({ topic: 'post/scenarios', payload: { type: 'post', request: 'scenarios', payload: { settings: {}, scenarios: {}, engine: 'server' } } });
+    expect(cmds(r)).toEqual([]);
+    expect(rt.nodes['Движок сценариев'].status).toHaveBeenLastCalledWith({ fill: 'blue', shape: 'ring', text: 'сценарии выполняет сервер' });
+    expect(cmds(load(rt, { evening }))).toEqual([]); // локальный файл после сервера не читается
+  });
+
   // Регрессия: при старте Node-RED сервер присылает сценарии (ответ на init_ws) раньше, чем
   // отработает узел «Путь к файлу сценариев». Раньше копия тогда не записывалась и оставалась
   // устаревшей: Node-RED, перезапущенный без сервера, работал бы по старым сценариям.

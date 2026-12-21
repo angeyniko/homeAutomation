@@ -114,7 +114,11 @@ function get() {
       auth: require('./auth.js'),
       userStore: require('./userStore.js'),
       getTelegram: () => require('./telegramService.js').get(),
-      onChange: (dID) => require('./notificationService.js').get().checkDID(dID),
+      onChange: (dID, state) => {
+        // Сценарии с условием «режим» — пересчитать сразу (автоматика сервера)
+        require('./automationService.js').get().onModes(dID, state.active);
+        return require('./notificationService.js').get().checkDID(dID);
+      },
     });
   }
   return instance;

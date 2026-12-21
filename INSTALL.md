@@ -37,8 +37,8 @@
 |---|---|---|---|
 | Mosquitto | MQTT-брокер: устройства, Zigbee2MQTT и Node-RED обмениваются через него | пакет ОС; данные — `/serve/mosquitto` | `mosquitto` |
 | Zigbee2MQTT | Zigbee-адаптер ↔ MQTT (только если есть Zigbee) | `/serve/zigbee2mqtt` | `zigbee2mqtt` |
-| Node-RED | разбор данных устройств, команды, сценарии, контроль связи | `/serve/nodered` | `nodered` |
-| Сервер MyHome | пользователи, хранение значений, приложение, Modbus, камеры, Telegram | `/serve/homeAutomation/server` | `server-myhome` |
+| Node-RED | слой устройств: разбор данных, команды в устройства, контроль связи | `/serve/nodered` | `nodered` |
+| Сервер MyHome | пользователи, хранение значений, автоматика (сценарии, режимы), приложение, Modbus, камеры, Telegram | `/serve/homeAutomation/server` | `server-myhome` |
 | Приложение | веб-приложение (Vue), открывается по `/app/` | `/serve/client` | (отдаёт nginx) |
 | nginx | отдаёт приложение, HTTPS и WSS снаружи | пакет ОС | `nginx` |
 
@@ -608,6 +608,28 @@ findmnt /serve                 # ext4 — не overlay
 → «Telegram-бот» (уровень 3+). Хранится в `.configData/<dID>_telegram_menu.json` — файл создаётся при первом
 сохранении; нет файла — видно всё. Уведомления от этой настройки не зависят. Новых переменных `conf.env` нет.
 Описание — [server/docs/telegram.md, раздел 4.5](server/docs/telegram.md).
+
+**Сценарии выполняет сервер (после 0.0.3.9).** Новая переменная `conf.env` сервера
+`AUTOMATION_ENGINE=server` (по умолчанию, можно не добавлять); `nodered` — вернуть выполнение движку Node-RED.
+Обновлять сервер и потоки Node-RED вместе: новые потоки при `server` показывают статус «сценарии выполняет
+сервер». Сценарии менять не нужно. Проверка: в журнале сервера при старте
+`[automation] - сценарии выполняет сервер: объектов N`, при срабатывании — `[automation] - <dID>: <id>: сработал`.
+Описание — [server/docs/scenarios.md](server/docs/scenarios.md).
+
+**Регуляторы (после 0.0.3.9).** Меню приложения → «Регулирование» (правка — уровень 3+). Хранятся в
+`.configData/<dID>_regulators.json` — файл создаётся при первом сохранении; нет файла — регуляторов нет. Новых
+переменных `conf.env` нет. Выполняет сервер вместе со сценариями. Проверка: новый регулятор создаётся в режиме
+«Тест» — в журнале сервера `[automation] - <dID>: <id>: нагрев — измерено …, уставка …`, команд нет.
+Описание — [server/docs/regulators.md](server/docs/regulators.md).
+
+**ИК-передатчики и безопасные значения (после 0.0.3.9).** Обновлять сервер, приложение и потоки Node-RED
+вместе. Выученные ИК-коды Node-RED хранит в `ir_codes.json` рядом с `devices.json` (`NR_IR_CODES_FILE`; при
+overlayroot — на диске `/serve`), файл создаётся при первом обучении. Коды кондиционера, выученные раньше в своём
+потоке, уже перенесены в `nodeRed/ir_codes.example.json` (устройство `ufo_r11`): скопируйте его в
+`ir_codes.json` рядом с `devices.json`, id передатчика в `devices.json` должен совпадать. Остальные коды —
+«Устройства» → «ИК-коды». Новая настройка
+`devices.json`: `defaults.safeAfterSec` (по умолчанию 300) и `safe` у точек. Описание —
+[nodeRed/README.md, разделы 3.3–3.4](nodeRed/README.md).
 
 ---
 

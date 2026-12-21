@@ -1,5 +1,5 @@
 // store/modules/scenarios.js
-// Сценарии автоматизации (docs/scenarios.md): сервер хранит, Node-RED выполняет.
+// Сценарии автоматизации (docs/scenarios.md): сервер хранит и выполняет.
 //   data   — файл сценариев dID: { settings, scenarios: { id: сценарий } } (response 'scenarios';
 //            сервер присылает его на get/scenarios и всем вкладкам dID после каждой правки)
 //   loaded — данные получены

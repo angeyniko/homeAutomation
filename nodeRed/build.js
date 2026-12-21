@@ -148,21 +148,35 @@ function build() {
   const toMqtt2 = linkOut(t2, '→ В MQTT', 725, 220);
   const toNotify2 = linkOut(t2, '→ Оповещение', 725, 320);
 
-  const mqttData = linkIn(t2, 'Данные MQTT', 135, 100, [[ref(t2, 'Нормализация')]]);
+  const mqttData = linkIn(t2, 'Данные MQTT', 135, 100, [[ref(t2, 'Нормализация'), ref(t2, 'ИК-коды')]]);
   const toScn2 = linkOut(t2, '→ Значения для сценариев', 725, 100);
   fn(t2, 'Нормализация', 'devNormalize', 2, 380, 100, [[toServer2.id], [toScn2.id]]);
   const cmdIn = linkIn(t2, 'Команды сервера', 135, 220, [[ref(t2, 'Команда → устройство')]]);
   fn(t2, 'Команда → устройство', 'devCommand', 2, 400, 220, [[toMqtt2.id], [toServer2.id]]);
-  inject(t2, 'Таймер 5 с', { once: true, delay: '2', repeat: '5' }, 140, 290, [[ref(t2, 'Опрос и связь')]]);
-  fn(t2, 'Опрос и связь', 'devTick', 3, 380, 290, [[toMqtt2.id], [toServer2.id], [toNotify2.id]]);
+  inject(t2, 'Таймер 5 с', { once: true, delay: '2', repeat: '5', topic: 'tick' }, 140, 290, [[ref(t2, 'Опрос и связь'), ref(t2, 'ИК-коды')]]);
+  fn(t2, 'Опрос и связь', 'devTick', 4, 380, 290, [[toMqtt2.id], [toServer2.id], [toNotify2.id], [ref(t2, 'Команда → устройство')]]);
   const resendIn = linkIn(t2, 'Переотправить всё', 135, 380, [[ref(t2, 'Последние значения')]]);
   fn(t2, 'Последние значения', 'devResend', 1, 390, 380, [[toServer2.id]]);
-  const cfgIn2 = linkIn(t2, 'Новая конфигурация', 135, 440, [[ref(t2, 'Сброс состояния')]]);
+  const cfgIn2 = linkIn(t2, 'Новая конфигурация', 135, 440, [[ref(t2, 'Сброс состояния'), ref(t2, 'Путь к ИК-кодам')]]);
   fn(t2, 'Сброс состояния', 'devReset', 0, 380, 440, []);
   inject(t2, 'Состояние', {}, 130, 500, [[ref(t2, 'Сводка по устройствам')]]);
   fn(t2, 'Сводка по устройствам', 'devDump', 1, 380, 500, [[ref(t2, 'Устройства')]]);
   debug(t2, 'Устройства', 600, 500);
-  catchAll(t2, 140, 560, [[ref(t2, 'Ошибки')]]);
+  // ИК-коды: файл ir_codes.json (читается с каждой новой конфигурацией), обучение из приложения
+  fn(t2, 'Путь к ИК-кодам', 'devIrFile', 1, 380, 620, [[ref(t2, 'Чтение ИК-кодов')]]);
+  const irRead = add({
+    ...base(t2, 'Чтение ИК-кодов', 'file in', 600, 620),
+    filename: '', format: 'utf8', chunk: false, sendError: false, encoding: 'utf8', allProps: false,
+    wires: [[ref(t2, 'ИК-коды')]],
+  });
+  add({ ...base(t2, 'Нет файла ИК-кодов', 'catch', 600, 680), scope: [irRead.id], uncaught: false, wires: [[ref(t2, 'ИК-коды')]] });
+  const irCmdIn = linkIn(t2, 'ИК-команды', 135, 680, [[ref(t2, 'ИК-коды')]]);
+  fn(t2, 'ИК-коды', 'devIr', 3, 840, 650, [[toMqtt2.id], [toServer2.id], [ref(t2, 'Запись ИК-кодов')]]);
+  add({
+    ...base(t2, 'Запись ИК-кодов', 'file', 1060, 650), filename: '', appendNewline: false, createDir: true,
+    overwriteFile: 'true', encoding: 'utf8', wires: [[]],
+  });
+  catchAll(t2, 140, 560, [[ref(t2, 'Ошибки')]], true); // «файла кодов нет» ловит свой catch
   debug(t2, 'Ошибки', 330, 560, { full: true });
 
   // ── Вкладка 3. Коммуникации ───────────────────────────────────────────
@@ -175,10 +189,11 @@ function build() {
     'Все сообщения на сервер проходят «Проверка → сервер».\n' +
     'Своя логика: оповещение — в link in «Оповещение» ({ message, severity }).', 170, 40);
   const wsIn = add({ ...base(t3, 'WS сервер (вход)', 'websocket in', 140, 100), server: '', client: WS, wires: [[ref(t3, 'Разбор сообщений сервера')]] });
-  fn(t3, 'Разбор сообщений сервера', 'comWsIn', 6, 390, 100, [
+  fn(t3, 'Разбор сообщений сервера', 'comWsIn', 7, 390, 100, [
     [ref(t3, 'Команды сервера')], [ref(t3, 'Текст из Telegram (резерв)')], [ref(t3, 'Прочее с сервера')],
-    [ref(t3, 'Сценарии с сервера')], [ref(t3, 'Правка устройств')], [ref(t3, 'Поиск устройств')],
+    [ref(t3, 'Сценарии с сервера')], [ref(t3, 'Правка устройств')], [ref(t3, 'Поиск устройств')], [ref(t3, 'ИК-коды')],
   ]);
+  const irOut3 = linkOut(t3, 'ИК-коды', 900, 140);
   const scanCmdOut3 = linkOut(t3, 'Поиск устройств', 640, 140);
   const editOut3 = linkOut(t3, 'Правка устройств', 640, 20);
   const scnOut3 = linkOut(t3, 'Сценарии с сервера', 645, 180);
@@ -294,6 +309,7 @@ function build() {
   connect(scanSubsOut5, scanSubsIn3);
   connect(toServer5, toServerIn);
   connect(scanDataOut3, scanDataIn5);
+  connect(irOut3, irCmdIn);
 
   return nodes;
 }

@@ -3,7 +3,7 @@
      Новый сценарий — из шаблона (utils/scenarioTemplates.js) с подставленными точками конфигурации,
      в режиме «Тест». Черновик живёт в компоненте; «Сохранить» — create / edit, ответ сервера
      ждём (scenarios/save): ошибка показывается здесь же, экран не закрывается.
-     delivered: 0 — Node-RED не подключён, сценарий применится при подключении (предупреждение).
+     Выполняет сценарии сервер (automationService).
      Формат — docs/scenarios.md. -->
 <template>
   <div class="scenario-page">
@@ -32,7 +32,7 @@
           <button type="button" class="notification-chip" :class="{ active: draft.mode === 'test' }" data-test="mode-test" @click="draft.mode = 'test'">Тест</button>
         </div>
         <p class="notification-hint">{{ draft.mode === 'test'
-          ? 'Тест: Node-RED только пишет в журнал, что сделал бы, — команд и оповещений нет.'
+          ? 'Тест: сервер только пишет в журнал, что сделал бы, — команд и оповещений нет.'
           : 'Сценарий управляет устройствами.' }}</p>
         <div class="notification-row">
           <span>Приоритет</span>
@@ -86,7 +86,7 @@
             </div>
           </div>
           <div class="scenario-option">
-            <span>После перезапуска Node-RED</span>
+            <span>После перезапуска сервера</span>
             <div class="notification-chips">
               <button type="button" class="notification-chip" :class="{ active: opt('onStart', 'apply') === 'apply' }" @click="setOpt('onStart', 'apply')">Применить сразу</button>
               <button type="button" class="notification-chip" :class="{ active: opt('onStart', 'apply') === 'skip' }" @click="setOpt('onStart', 'skip')">Ждать изменения</button>
@@ -270,15 +270,7 @@ export default {
     },
 
     notifyDelivery(result, text) {
-      if (result && result.delivered === 0) {
-        this.$store.dispatch('popup/show', {
-          message: `${text}. Node-RED сейчас не подключён — сценарии применятся, когда он подключится.`,
-          type: 'warning',
-          duration: 5000,
-        });
-      } else {
-        this.$store.dispatch('popup/show', { message: text, type: 'success', duration: 2000 });
-      }
+      this.$store.dispatch('popup/show', { message: text, type: 'success', duration: 2000 });
     },
 
     async save() {

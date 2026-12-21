@@ -795,6 +795,12 @@ function init({ forward, executeCommand } = {}) {
     modes: require('./modeService.js').get(),
     menuSettings: require('./telegramMenuService.js').get(),
     clips: { record: (cameraId, users) => require('./motionClipService.js').recordOnDemand(cameraId, users) },
+    regulation: {
+      states: (dID) => {
+        const auto = require('./automationService.js').get();
+        return auto.has(dID) ? auto.snapshot(dID).regulators || [] : [];
+      },
+    },
   });
   // Видимость меню изменилась в приложении — меню объекта строится заново; свои названия — тоже
   require('./telegramMenuService.js').get().onChange((dID) => commands.invalidate(dID));

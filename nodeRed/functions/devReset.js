@@ -12,6 +12,7 @@ const st = {
   seen: keep(old.seen, device),
   offline: keep(old.offline, device),
   polled: keep(old.polled, device),
+  safeDone: old.safeDone === true, // безопасные значения уже отправлены — не повторять после перечитывания
   startedAt: Date.now(),
 };
 flow.set('state', st);

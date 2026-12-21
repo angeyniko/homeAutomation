@@ -50,6 +50,13 @@
       >
         <div class="scenario-card-head">
           <span class="scenario-card-title">{{ d.title }}</span>
+          <button
+            v-if="d.ir"
+            type="button"
+            class="notification-chip small-chip"
+            :data-test="`ir-${d.id}`"
+            @click.stop="$router.push(`/devices/${encodeURIComponent(d.id)}/ir`)"
+          >ИК-коды</button>
           <span class="notification-hint">{{ roomTitle(d.room) }}</span>
         </div>
         <p class="notification-hint device-topic">{{ d.id }} · {{ d.topic }}</p>

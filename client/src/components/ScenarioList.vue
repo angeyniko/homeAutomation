@@ -2,7 +2,8 @@
 <!-- Экран «Сценарии» (/scenarios, уровень 2): список сценариев dID с кратким описанием,
      включение/выключение (action 'enable'), новый сценарий из шаблона (→ /scenarios/new?template=…),
      общие параметры (action 'settings'). Данные — scenarios/request при открытии; после любой
-     правки сервер сам присылает весь набор всем вкладкам dID. Выполняет сценарии Node-RED. -->
+     правки сервер сам присылает весь набор всем вкладкам dID. Выполняет сценарии сервер; состояние
+     (активен / ошибка ссылок на точки) — get/scenariosState через модуль regulators. -->
 <template>
   <div class="scenario-page">
     <div class="scenario-toolbar">
@@ -63,6 +64,10 @@
           <span class="notification-switch-track" aria-hidden="true"></span>
         </label>
       </div>
+      <p v-if="scenarioErrorsOf(sc.id)" class="notification-error" data-test="invalid">Не выполняется: {{ scenarioErrorsOf(sc.id).join('; ') }}</p>
+      <p v-else-if="scenarioStateOf(sc.id) && sc.enabled !== false" class="scenario-card-line" data-test="active">
+        {{ scenarioStateOf(sc.id).active === true ? '● условие выполняется' : scenarioStateOf(sc.id).active === false ? '○ условие не выполняется' : '… нет данных для условия' }}
+      </p>
       <p class="scenario-card-line"><b>Если</b> {{ describe(sc).when }}</p>
       <p class="scenario-card-line"><b>то:</b> {{ describe(sc).then.join('; ') || '—' }}</p>
       <p v-if="describe(sc).else.length" class="scenario-card-line"><b>иначе:</b> {{ describe(sc).else.join('; ') }}</p>
@@ -96,8 +101,8 @@
     </section>
 
     <p class="notification-hint scenario-footnote">
-      Сценарии выполняет Node-RED на объекте: они работают и без связи с сервером. Новый сценарий создаётся в режиме «Тест» —
-      проверьте журнал Node-RED и переключите на «Работает».
+      Сценарии выполняет сервер. Новый сценарий создаётся в режиме «Тест» — команд нет, сервер только пишет в журнал,
+      что сделал бы; проверьте и переключите на «Работает».
     </p>
   </div>
 </template>
@@ -133,6 +138,7 @@ export default {
     ...mapGetters('config', ['getConfig']),
     ...mapGetters('sortParams', ['getSensorTitle', 'getUnit']),
     ...mapGetters('scenarios', ['loaded', 'list', 'settings']),
+    ...mapGetters('regulators', ['scenarioStateOf', 'scenarioErrorsOf']),
 
     points() {
       return pointOptions(this.getConfig(this.dID), { titleOf: this.getSensorTitle, unitOf: this.getUnit });
@@ -144,6 +150,7 @@ export default {
 
   created() {
     this.$store.dispatch('scenarios/request').catch((e) => logger.warn('[ScenarioList] запрос сценариев:', e.message));
+    this.$store.dispatch('regulators/requestState').catch((e) => logger.warn('[ScenarioList] состояние:', e.message));
   },
 
   methods: {
@@ -160,10 +167,8 @@ export default {
     async toggle(sc, enabled) {
       this.busy = sc.id;
       try {
-        const r = await this.$store.dispatch('scenarios/save', { action: 'enable', configData: { id: sc.id, enabled } });
-        if (r && r.delivered === 0) {
-          this.$store.dispatch('popup/show', { message: 'Node-RED не подключён — изменение применится при подключении', type: 'warning', duration: 4000 });
-        }
+        await this.$store.dispatch('scenarios/save', { action: 'enable', configData: { id: sc.id, enabled } });
+        this.$store.dispatch('regulators/requestState').catch(() => {});
       } catch (e) {
         this.$store.dispatch('popup/show', { message: e.message, type: 'error', duration: 4000 });
       } finally {

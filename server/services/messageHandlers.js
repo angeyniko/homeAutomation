@@ -12,6 +12,8 @@ const telegramService = require('./telegramService.js');
 const videoHub = require('./videoHub.js');
 const notificationService = require('./notificationService.js');
 const scenarioService = require('./scenarioService.js');
+const automationService = require('./automationService.js');
+const regulatorService = require('./regulatorService.js');
 const modeService = require('./modeService.js');
 const cameraAlertService = require('./cameraAlertService.js');
 const paramTitleService = require('./paramTitleService.js');
@@ -19,6 +21,8 @@ const telegramMenuService = require('./telegramMenuService.js');
 const deviceCatalog = require('./deviceCatalog.js');
 const { createNotificationStore } = require('./notificationStore.js');
 const { createScenarioStore, validateSettings } = require('./scenarioStore.js');
+const { validateSettings: validateRegulatorSettings } = require('./regulatorStore.js');
+const regulatorStore = require('./regulatorStore.js').createRegulatorStore();
 
 const notificationStore = createNotificationStore();
 const scenarioStore = createScenarioStore();
@@ -309,6 +313,18 @@ const handleGet = async (clientId, data) => {
         sendResponse('scenarios', data || { settings: validateSettings({}), scenarios: {} });
         break;
       }
+      // Регуляторы (docs/regulators.md): файла нет — пустой набор с настройками по умолчанию
+      case 'regulators': {
+        const data = await regulatorStore.read(dID);
+        sendResponse('regulators', data || { settings: validateRegulatorSettings({}), regulators: {} });
+        break;
+      }
+      // Состояние автоматики (automationService.js): сценарии, регуляторы, захваты точек, журнал
+      case 'scenariosState': {
+        await automationService.get().ensure(dID).catch(() => null);
+        sendResponse('scenariosState', automationService.get().snapshot(dID));
+        break;
+      }
       // Режимы работы (docs/modes.md): файла нет — создаётся с «Все дома»
       case 'modes': {
         sendResponse('modes', await modeService.get().getState(dID));
@@ -332,6 +348,11 @@ const handleGet = async (clientId, data) => {
       case 'devicesScan': {
         // Последний результат поиска новых устройств (или null)
         sendResponse('devicesScan', deviceCatalog.get().getScan(dID));
+        break;
+      }
+      case 'devicesIr': {
+        // Последний известный список ИК-кодов (или null); свежий — post/devicesIr { action: 'list' }
+        sendResponse('devicesIr', deviceCatalog.get().getIr(dID));
         break;
       }
       case 'messages': {
@@ -681,6 +702,17 @@ const handlePost = async (clientId, data) => {
       break;
     }
 
+    case 'devicesIr': {
+      try {
+        // Ход обучения и список кодов приходят отдельно: response/devicesIr
+        sendResponse('devicesIrSuccess', deviceCatalog.get().ir(dID, pay, actor));
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - devicesIr(${pay.action}): ${e.code || ''} ${e.message}`);
+        sendError('devicesIrError', e.message, { code: e.code || 'DEVICES_IR_ERROR', action: pay.action });
+      }
+      break;
+    }
+
     case 'scenarios': {
       try {
         const action = pay.action;
@@ -690,6 +722,19 @@ const handlePost = async (clientId, data) => {
       } catch (e) {
         logger.logErrorMessage(`[messageHandlers] - scenarios(${pay.action}): ${e.message}`);
         sendError('scenariosError', e.message, { code: e.code || 'SCENARIO_ERROR', action: pay.action });
+      }
+      break;
+    }
+
+    // Регуляторы: create / edit / delete / enable / settings (docs/regulators.md)
+    case 'regulators': {
+      try {
+        const action = pay.action;
+        const result = await regulatorService.get().applyChange(dID, action, pay.configData || {}, actor);
+        sendResponse('regulatorsSuccess', { action, id: result.id });
+      } catch (e) {
+        logger.logErrorMessage(`[messageHandlers] - regulators(${pay.action}): ${e.message}`);
+        sendError('regulatorsError', e.message, { code: e.code || 'REGULATOR_ERROR', action: pay.action });
       }
       break;
     }

@@ -11,6 +11,10 @@
 //
 // Поиск новых устройств: startScan / stopScan → post/devicesScan; ход и итог Node-RED сервер
 // присылает сам (response/devicesScan) — state.scan. draft — черновик устройства из поиска для редактора.
+//
+// ИК-коды (ИК-передатчики, nodeRed/README.md 3.3): irAction → post/devicesIr { action: list | learn |
+// cancel | send | delete, device, code }; ход обучения и имена выученных кодов сервер присылает сам
+// (response/devicesIr) — state.ir { reqId, action, state, device, code, error, until, codes }.
 import logger from './logger';
 
 const SAVE_TIMEOUT_MS = 20000;
@@ -33,6 +37,8 @@ const initialState = () => ({
   scan: null,
   scanError: null,
   draft: null,
+  ir: null,
+  irError: null,
 });
 
 export default {
@@ -51,6 +57,13 @@ export default {
     },
     SET_SCAN_ERROR(state, error) {
       state.scanError = error || null;
+    },
+    SET_IR(state, ir) {
+      state.ir = ir && typeof ir === 'object' ? ir : null;
+      state.irError = null;
+    },
+    SET_IR_ERROR(state, error) {
+      state.irError = error || null;
     },
     SET_DRAFT(state, device) {
       state.draft = device || null;
@@ -83,6 +96,11 @@ export default {
         return true;
       }
       if (request === 'devicesScanSuccess') return true; // ход поиска придёт отдельно
+      if (request === 'devicesIr') {
+        commit('SET_IR', response.payload);
+        return true;
+      }
+      if (request === 'devicesIrSuccess') return true; // ответ Node-RED придёт отдельно
       return false;
     },
 
@@ -101,6 +119,21 @@ export default {
     // error/devicesScanError — поиск не запущен (Node-RED не подключён и т. п.)
     handleScanError({ commit }, payload = {}) {
       commit('SET_SCAN_ERROR', { code: payload.code || 'DEVICES_SCAN_ERROR', message: payload.message || 'Поиск не запущен' });
+    },
+
+    // error/devicesIrError — команда не отправлена (Node-RED не подключён, неверное имя кода)
+    handleIrError({ commit }, payload = {}) {
+      commit('SET_IR_ERROR', { code: payload.code || 'DEVICES_IR_ERROR', message: payload.message || 'Команда не отправлена' });
+    },
+
+    async irAction({ dispatch, commit, rootGetters }, { action, device, code } = {}) {
+      const dID = rootGetters.dID;
+      if (!dID) return;
+      commit('SET_IR_ERROR', null);
+      const payload = { action };
+      if (device) payload.device = device;
+      if (code) payload.code = code;
+      await dispatch('websocket/send', { type: 'post', request: 'devicesIr', name: dID, payload }, { root: true });
     },
 
     async requestScan({ dispatch, rootGetters }) {
@@ -155,6 +188,8 @@ export default {
     scan: (state) => state.scan,
     scanError: (state) => state.scanError,
     draft: (state) => state.draft,
+    ir: (state) => state.ir,
+    irError: (state) => state.irError,
     manifest: (state) => state.manifest,
     notInManifest: (state) => state.notInManifest,
     config: (state) => state.manifest?.config || null,

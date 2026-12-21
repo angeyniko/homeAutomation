@@ -28,8 +28,9 @@ const scenarioService = require('./services/scenarioService.js');
 const modeService = require('./services/modeService.js');
 const deviceCatalog = require('./services/deviceCatalog.js');
 const { createCommandGateway } = require('./services/commandGateway.js');
+const automationService = require('./services/automationService.js');
 
-const { addMessageToQueue, processAllQueues, messageQueue } = require('./services/messageStore.js');
+const { addMessageToQueue, processAllQueues, messageQueue, onDeviceMessage } = require('./services/messageStore.js');
 const { createHealthMonitor, isLoopback } = require('./services/healthMonitor.js');
 const { forwardedClientIp } = require('./services/clientAddress.js');
 const { checkNodeRedVersion } = require('./services/versionCheck.js');
@@ -162,6 +163,8 @@ const handleShutdown = async (exitCode = 0) => {
     safeWrite('✅ Telegram остановлен');
     notificationService.get().stop();
     safeWrite('✅ Служба уведомлений остановлена');
+    automationService.get().stop();
+    safeWrite('✅ Автоматика остановлена');
     await videoHub.stop();
     await motionClipService.stop();
 
@@ -303,7 +306,14 @@ const commandGateway = createCommandGateway({
     { name: 'modbus', enabled: () => MODBUS_ENABLED, handleCommand: (...a) => modbusBridge.handleCommand(...a) },
     { name: 'modbus-rtu', enabled: () => MODBUS_RTU_ENABLED, handleCommand: (...a) => modbusRtuBridge.handleCommand(...a) },
   ],
+  // Ручные команды (приложение, Telegram) — автоматике: сценарии ждут manualOverrideSec
+  onExecuted: (event) => automationService.get().onCommand(event),
 });
+
+// Автоматика (сценарии) на сервере: значения устройств — до записи в config-файл, команды —
+// через commandGateway, как у приложения (AUTOMATION_ENGINE, services/automationService.js)
+automationService.setExecutor((args) => commandGateway.execute(args));
+onDeviceMessage((dID, message) => automationService.get().onDevicePost(dID, message));
 
 logger.logInfoMessage(
   `[Serverapp] - WebSocket: NodeRED порт ${wsRedPORT}, Dashboard порт ${wsDashPORT}, ` +
@@ -353,6 +363,9 @@ if (nc.NOTIFICATION_ENABLED) {
   logger.logInfoMessage('[Serverapp] - Уведомления отключены (NOTIFICATION_ENABLED=false)');
 }
 
+automationService.get().start()
+  .catch((e) => logger.logErrorMessage(`[Serverapp] - автоматика не запущена: ${e.message}`));
+
 function forwardFromTelegram(data) {
   if (!NODERED_ENABLED) return false;
   if (wsManager.getUserConnections('nRED_connections', data.name).length === 0) return false;
@@ -364,7 +377,7 @@ if (nc.TELEGRAM_REQUESTED) {
   if (!nc.TELEGRAM_ENABLED) {
     logger.logErrorMessage('[Serverapp] - TELEGRAM_ENABLED=true, но TELEGRAM_BOT_TOKEN не задан');
   } else {
-    telegramService.init({ forward: forwardFromTelegram, executeCommand: (args) => commandGateway.execute(args) }).start()
+    telegramService.init({ forward: forwardFromTelegram, executeCommand: (args) => commandGateway.execute({ ...args, source: 'telegram' }) }).start()
       .catch((e) => logger.logErrorMessage(`[Serverapp] - Telegram: ${e.message}`));
   }
 } else {
@@ -468,9 +481,13 @@ if (NODERED_ENABLED) {
                     } else if (checkInputMessage.data.request === 'devicesScan' && dID) {
                       // Поиск новых устройств: ход и итог — администраторам этого dID
                       deviceCatalog.get().onScanResult(dID, checkInputMessage.data.payload);
+                    } else if (checkInputMessage.data.request === 'devicesIr' && dID) {
+                      // ИК-коды: ход обучения и список кодов — администраторам этого dID
+                      deviceCatalog.get().onIrResult(dID, checkInputMessage.data.payload);
                     } else if (checkInputMessage.data.request === 'devices' && dID) {
                       // Описание устройств объекта (devices.json Node-RED): копия, комнаты, рассылка приложениям
                       deviceCatalog.get().accept(dID, checkInputMessage.data.payload)
+                        .then(() => automationService.get().refreshCatalog(dID))
                         .catch((e) => logger.logErrorMessage(`[Serverapp] - WSSNodeRED - описание устройств ${dID}: ${e.message}`));
                     }
                 break;

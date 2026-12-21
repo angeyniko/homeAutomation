@@ -5,6 +5,7 @@ jest.mock('@/store/modules/logger', () => ({ info: jest.fn(), dev: jest.fn(), wa
 import { mount, flushPromises } from '@vue/test-utils';
 import { createStore } from 'vuex';
 import scenariosModule from '@/store/modules/scenarios';
+import regulatorsModule from '@/store/modules/regulators';
 import ScenarioEditor from '@/components/ScenarioEditor.vue';
 import ScenarioList from '@/components/ScenarioList.vue';
 import { CONFIG, titleOf, unitOf } from './scenarioFixtures';
@@ -29,12 +30,13 @@ function setup({ loaded = true, scenarios = { night: EXISTING, protect: PROTECT 
   const store = createStore({
     modules: {
       scenarios: scenariosModule,
+      regulators: regulatorsModule,
       websocket: { namespaced: true, actions: { send: (_, m) => { sent.push(m); return null; } } },
       popup: { namespaced: true, actions: { show: (_, p) => popup(p) } },
       config: { namespaced: true, getters: { getConfig: () => () => CONFIG } },
       sortParams: { namespaced: true, getters: { getSensorTitle: () => titleOf, getUnit: () => unitOf } },
     },
-    getters: { dID: () => 'igumen' },
+    getters: { dID: () => 'igumen', level: () => 3 },
   });
   store.commit('scenarios/RESET'); // ожидание правки из прошлого теста (состояние модуля общее)
   if (loaded) store.commit('scenarios/SET_DATA', { settings: {}, scenarios });
@@ -109,7 +111,7 @@ describe('ScenarioEditor', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  test('Node-RED не подключён (delivered: 0) — предупреждение', async () => {
+  test('сценарии выполняет сервер: delivered: 0 (Node-RED не подключён) — всё равно «сохранено»', async () => {
     const { mountIt, reply, popup } = setup();
     const w = mountIt(Editor(), { scenarioId: 'night' });
     await flushPromises();
@@ -117,7 +119,8 @@ describe('ScenarioEditor', () => {
     await flushPromises();
     await reply({ action: 'edit', id: 'night', delivered: 0 });
     await flushPromises();
-    expect(popup).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Node-RED сейчас не подключён') }));
+    expect(popup).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(popup).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
   });
 
   test('удаление в два нажатия', async () => {

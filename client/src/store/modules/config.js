@@ -415,6 +415,10 @@ export default {
         await dispatch('paramTitles/handleError', response.payload || {}, { root: true });
         return;
       }
+      if (request === 'regulatorsError') {
+        await dispatch('regulators/handleError', response.payload || {}, { root: true });
+        return;
+      }
       if (request === 'telegramMenuError') {
         await dispatch('telegramMenu/handleError', response.payload || {}, { root: true });
         return;
@@ -431,6 +435,10 @@ export default {
       }
       if (request === 'devicesScanError') {
         await dispatch('devices/handleScanError', response.payload || {}, { root: true });
+        return;
+      }
+      if (request === 'devicesIrError') {
+        await dispatch('devices/handleIrError', response.payload || {}, { root: true });
         return;
       }
       // Ошибки страницы «Пользователи» показывает сама страница (ждёт ответа на правку)

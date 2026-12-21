@@ -305,6 +305,7 @@ export default {
       commit('cameraAlerts/RESET', null, { root: true });
       commit('paramTitles/RESET', null, { root: true });
       commit('telegramMenu/RESET', null, { root: true });
+      commit('regulators/RESET', null, { root: true });
       commit('messages/RESET', null, { root: true });
       commit('devices/RESET', null, { root: true });
       commit('users/RESET', null, { root: true });

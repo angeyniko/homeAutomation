@@ -42,7 +42,7 @@ function fakeModes() {
 
 function setup({
   users = [user()], items = ITEMS, modes = fakeModes(), config = CONFIG, exec = { ok: true, via: 'config' },
-  cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1, hidden = {}, clips = null, t = () => 1000000,
+  cams = [{ id: 'cam01', title: 'Ворота', status: 'online' }], required = 1, hidden = {}, clips = null, t = () => 1000000, regulation = null,
 } = {}) {
   let msgId = 0;
   const sent = [];
@@ -67,6 +67,7 @@ function setup({
     modes,
     menuSettings,
     clips,
+    regulation,
     now: t,
   });
   const last = () => sent.at(-1);
@@ -138,6 +139,25 @@ describe('/info', () => {
     const n = sent.length;
     await press('i:m', 2);
     expect(ui.send).toHaveBeenCalledTimes(n);
+  });
+
+  test('регуляторы комнаты (уровень 2+): заданная уставка, смещения, что делает; нет данных — ⚠️', async () => {
+    const states = [
+      { id: 'r1', title: 'Тепло', room: 'room01', kind: 'temperature', enabled: true, mode: 'active', demand: 'heat',
+        measured: 20.45, setpoint: { base: 21, value: 19, parts: [{ what: 'Ночь', delta: -2 }] } },
+      { id: 'r2', title: 'Пол <спальня>', room: 'room02', enabled: true, mode: 'test', noData: true, used: 0, total: 2, setpoint: { base: 20, value: 20, parts: [] } },
+    ];
+    const regulation = { states: jest.fn(() => states) };
+    const two = [user({ permissionLevel: 2 })];
+    const a = setup({ regulation, users: two });
+    await a.cmds.command(42, 'info', 'гостиная', two);
+    expect(a.last().html).toContain('🎯 Тепло: 20,45 °C → 19 (21 −2 Ночь) · нагрев');
+    expect(a.last().html).not.toContain('Пол');
+    await a.cmds.command(42, 'info', 'спальня', two);
+    expect(a.last().html).toContain('🎯 Пол &lt;спальня&gt;: ⚠️ нет данных датчиков (свежих 0 из 2)');
+    const b = setup({ regulation });
+    await b.cmd('info', 'гостиная');
+    expect(b.last().html).not.toContain('🎯');
   });
 
   test('группа параметра: комнаты, своё название — рядом с комнатой', async () => {

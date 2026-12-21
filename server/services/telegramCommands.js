@@ -26,6 +26,7 @@ const logger = require('./logger.js');
 const ov = require('./objectView.js');
 const rules = require('./notificationRules.js');
 const modeDefs = require('./modeStore.js');
+const REG = require('./regulatorEngine.js');
 
 const SET_TTL_MS = 5 * 60 * 1000;
 const SEC = { sp: 'setpoints', sy: 'system' };
@@ -67,6 +68,7 @@ function createTelegramCommands({
   contextStore = null,      // { load(), save(data) } — выбранный объект чата
   menuSettings = { get: async () => ({ hidden: {} }) }, // telegramMenuService: что видно в меню
   clips = null,             // { record(cameraId, users) → { ok, seconds } | { ok: false, reason } } — видео по запросу
+  regulation = null,        // { states(dID) → [состояние регулятора из automationService.snapshot] } — строки 🎯 в комнате
   now = Date.now,
 }) {
   const selected = new Map(Object.entries(contextStore?.load?.() || {})); // chatId → dID
@@ -124,6 +126,21 @@ function createTelegramCommands({
     return fn(obj);
   }
 
+  // Регуляторы по комнатам (уровень 2+, как get/regulators в приложении): room → ['🎯 Название: 21,4 °C → 22 · нагрев']
+  function regulatorLines(obj) {
+    const map = new Map();
+    if (!regulation || obj.level < 2) return map;
+    let list = [];
+    try { list = regulation.states(obj.dID) || []; } catch (e) { logger.logErrorMessage(`[telegram] - регуляторы ${obj.dID}: ${e.message}`); }
+    for (const st of list) {
+      const d = REG.describeState(st);
+      const line = `🎯 ${escapeHtml(st.title)}: ${d.problem ? '⚠️ ' : ''}${escapeHtml(d.line)}`;
+      if (!map.has(st.room)) map.set(st.room, []);
+      map.get(st.room).push(line);
+    }
+    return map;
+  }
+
   async function activeIds(dID) {
     const st = (await notificationStore.readStatus(dID)) || {};
     return new Set(Object.entries(st).filter(([, e]) => e?.status === 'ON').map(([id]) => id));
@@ -165,9 +182,10 @@ function createTelegramCommands({
     return `<b>${escapeHtml(ov.formatValue(item.entry, item.unit))}</b>${escapeHtml(sp)}${alarm}`;
   }
 
-  function roomText(room, active) {
+  function roomText(room, active, regs = new Map()) {
     return [`🏠 <b>${escapeHtml(room.title)}</b>`,
-      ...room.items.map((i) => `${i.icon} ${escapeHtml(i.title)}: ${itemValue(room, i, active)}`)].join('\n');
+      ...room.items.map((i) => `${i.icon} ${escapeHtml(i.title)}: ${itemValue(room, i, active)}`),
+      ...(regs.get(room.key) || [])].join('\n');
   }
 
   // Группа по внутреннему ключу: строка — комната (и своё название, если оно другое)
@@ -236,7 +254,8 @@ function createTelegramCommands({
     const active = await activeIds(obj.dID);
     await ui.send(chatId, `📋 Объект <b>${escapeHtml(obj.dID)}</b> · ${escapeHtml(mskTime(now()))}`);
     // по сообщению на комнату — лимит Telegram 4096 символов
-    for (const r of view.rooms) await ui.send(chatId, roomText(r, active));
+    const regs = regulatorLines(obj);
+    for (const r of view.rooms) await ui.send(chatId, roomText(r, active, regs));
     if (!view.cams.length) return true;
     const photos = view.cams
       .map((c) => ({ c, f: cameras.frame(obj.dID, c.id) }))
@@ -265,7 +284,8 @@ function createTelegramCommands({
     const byKey = view.rooms.filter((r) => r.key === arg);
     const foundRooms = byKey.length ? byKey : ov.findRooms(view.rooms, arg);
     if (foundRooms.length) {
-      for (const r of foundRooms) await ui.send(chatId, roomText(r, active));
+      const regs = regulatorLines(obj);
+      for (const r of foundRooms) await ui.send(chatId, roomText(r, active, regs));
       return true;
     }
     // Параметр: сначала группа по стандартному названию («температура»), затем своё название («улица»)
@@ -290,7 +310,7 @@ function createTelegramCommands({
     const view = await loadView(obj, { fresh: true });
     const room = view.rooms.find((r) => r.key === roomKey);
     if (!room) return ui.send(chatId, 'Комната скрыта в меню или удалена. /info — заново.');
-    return ui.send(chatId, roomText(room, await activeIds(obj.dID)));
+    return ui.send(chatId, roomText(room, await activeIds(obj.dID), regulatorLines(obj)));
   }
 
   async function infoGroup(chatId, obj, groupId) {

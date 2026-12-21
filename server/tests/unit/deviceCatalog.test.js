@@ -210,4 +210,36 @@ describe('правка из приложения → Node-RED', () => {
     expect(cat.onScanResult('igumen', { state: 'done', topics: [{ topic: 'x', blob: 'x'.repeat(1600 * 1024) }] }).ok).toBe(false);
     expect(cat.getScan('igumen')).toBeNull();
   });
+
+  test('ИК-коды: команда в Node-RED, ход обучения и коды — администраторам, последний — по запросу', () => {
+    const nr = nodeRed();
+    const vueSent = [];
+    const ws = wsWith({ ...nr.conns, VUE_connections: [{ clientId: 'admin' }, { clientId: 'user' }] }, vueSent);
+    const levels = { admin: 3, user: 2 };
+    const cat = createDeviceCatalog({ store: fakeStore(), wsManager: ws, log, uuid: () => 'ir-1', getLevel: (c) => levels[c] });
+
+    expect(cat.ir('igumen', { action: 'learn', device: 'ac', code: 'power_on', extra: 1 }, { username: 'admin' }))
+      .toEqual({ reqId: 'ir-1', action: 'learn', device: 'ac', code: 'power_on' });
+    expect(nr.sent).toEqual([{ type: 'post', request: 'devicesIr', name: 'igumen', payload: { reqId: 'ir-1', action: 'learn', device: 'ac', code: 'power_on' } }]);
+    expect(cat.getIr('igumen')).toBeNull();
+
+    expect(cat.onIrResult('igumen', { reqId: 'ir-1', action: 'learn', state: 'waiting', device: 'ac', code: 'power_on', codes: { ac: [] } })).toEqual({ ok: true, pushed: 1 });
+    expect(cat.onIrResult('igumen', { reqId: 'ir-1', action: 'learn', state: 'saved', device: 'ac', code: 'power_on', codes: { ac: ['power_on'] } }).ok).toBe(true);
+    // ответ без списка кодов — список остаётся прежним
+    expect(cat.onIrResult('igumen', { reqId: 'ir-2', action: 'send', state: 'sent', device: 'ac', code: 'power_on' }).ok).toBe(true);
+    const push = vueSent.filter((a) => a[3] === 'devicesIr');
+    expect(push.map((a) => a[1])).toEqual(['admin', 'admin', 'admin']);
+    expect(cat.getIr('igumen')).toMatchObject({ state: 'sent', codes: { ac: ['power_on'] } });
+  });
+
+  test('ИК-коды: проверка запроса и ответа, Node-RED не подключён', () => {
+    const cat = createDeviceCatalog({ store: fakeStore(), wsManager: wsWith(nodeRed().conns), log });
+    expect(() => cat.ir('igumen', { action: 'learn', device: 'ac' })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect(() => cat.ir('igumen', { action: 'send', device: 'ac', code: 'a b' })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect(() => cat.ir('igumen', { action: 'zap' })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect(cat.ir('igumen', { action: 'list' })).toMatchObject({ action: 'list' });
+    const offline = createDeviceCatalog({ store: fakeStore(), wsManager: wsWith({}), log });
+    expect(() => offline.ir('igumen', { action: 'list' })).toThrow(expect.objectContaining({ code: 'NODERED_OFFLINE' }));
+    expect(cat.onIrResult('igumen', { state: 'weird' }).ok).toBe(false);
+  });
 });

@@ -3,7 +3,11 @@
 //   «на связи» — только после первых данных устройства; до них — «ждём данные»;
 //   timeoutSec  — нет данных дольше → «нет связи» (оповещение, connectItem = false);
 //                 данные снова пошли → «связь восстановлена» (connectItem = true).
-// Выход 1 → «В MQTT»; выход 2 → «В сервер» (connectItem); выход 3 → «Оповещение».
+//   safe        — нет связи с сервером дольше defaults.safeAfterSec (300 с; 0 — не использовать):
+//                 точки с safe один раз получают безопасное значение (команда в «Команда → устройство»);
+//                 связь вернулась — дальше управляет сервер, при следующей потере — снова.
+// Выход 1 → «В MQTT»; выход 2 → «В сервер» (connectItem); выход 3 → «Оповещение»;
+// выход 4 → «Команда → устройство» (безопасные значения).
 // @include _common
 
 const nr = global.get('nr');
@@ -13,6 +17,23 @@ const now = Date.now();
 const toMqtt = [];
 const toServer = [];
 const toNotify = [];
+const toCommand = [];
+
+// Связь с сервером (global serverLink от «Подключение к серверу»); до первого подключения — с запуска
+const link = global.get('serverLink') || { online: false, since: st.startedAt };
+if (link.online) {
+  st.safeDone = false;
+} else if (nr.safeAfterMs > 0 && !st.safeDone && now - Math.max(link.since, st.startedAt) >= nr.safeAfterMs) {
+  st.safeDone = true;
+  for (const p of Object.values(nr.points)) {
+    if (p.safe === undefined) continue;
+    toCommand.push({ payload: { type: 'post', request: p.request, name: nr.dID,
+      payload: { room: p.room, item_name: p.item_name, setKey: p.item_name, value: p.safe, source: 'safe' } } });
+  }
+  if (toCommand.length) {
+    node.warn(`нет связи с сервером ${Math.round(nr.safeAfterMs / 1000)} с — безопасные значения: ${toCommand.map((m) => `${m.payload.payload.item_name}=${JSON.stringify(m.payload.payload.value)}`).join(', ')}`);
+  }
+}
 
 function connectPost(dev, online) {
   return {
@@ -55,10 +76,12 @@ for (const dev of Object.values(nr.devices)) {
 
 const total = Object.keys(nr.devices).length;
 node.status({
-  fill: offlineCount || waitCount ? 'yellow' : 'green',
+  fill: offlineCount || waitCount || st.safeDone ? 'yellow' : 'green',
   shape: 'dot',
   text: [`на связи: ${total - offlineCount - waitCount} из ${total}`]
-    .concat(waitCount ? `ждём данные: ${waitCount}` : [], offlineCount ? `нет связи: ${offlineCount}` : []).join(', '),
+    .concat(waitCount ? `ждём данные: ${waitCount}` : [], offlineCount ? `нет связи: ${offlineCount}` : [],
+      st.safeDone ? 'сервер недоступен — безопасные значения' : []).join(', '),
 });
-if (!toMqtt.length && !toServer.length && !toNotify.length) return null;
-return [toMqtt.length ? toMqtt : null, toServer.length ? toServer : null, toNotify.length ? toNotify : null];
+if (!toMqtt.length && !toServer.length && !toNotify.length && !toCommand.length) return null;
+const orNull = (a) => (a.length ? a : null);
+return [orNull(toMqtt), orNull(toServer), orNull(toNotify), orNull(toCommand)];

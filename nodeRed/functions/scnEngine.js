@@ -307,6 +307,8 @@ if (topic === 'scenarios/file') {
   const raw = msg.payload && msg.payload.payload;
   if (!raw || typeof raw !== 'object') return null;
   S.source = 'server';
+  // engine: 'server' — сценарии выполняет сервер (AUTOMATION_ENGINE): набор пустой, движок молчит
+  S.engine = raw.engine === 'server' ? 'server' : 'nodered';
   load(raw, 'сервер');
   // Копия на случай работы без сервера. Путь — не только из узла «Путь к файлу сценариев»:
   // при старте Node-RED сервер присылает сценарии раньше, и копия оставалась устаревшей
@@ -370,11 +372,13 @@ if (S.compiled && nr) {
   }
   const active = S.compiled.list.filter((sc) => S.st[sc.id] && S.st[sc.id].active === true).length;
   const bad = Object.keys(S.compiled.invalid).length;
-  node.status({
-    fill: bad ? 'yellow' : 'green',
-    shape: 'dot',
-    text: `сценариев ${S.compiled.list.length}, активно ${active}${bad ? `, с ошибками ${bad}` : ''}${S.source === 'server' ? ' (сервер)' : ''}`,
-  });
+  node.status(S.engine === 'server' && S.source === 'server'
+    ? { fill: 'blue', shape: 'ring', text: 'сценарии выполняет сервер' }
+    : {
+      fill: bad ? 'yellow' : 'green',
+      shape: 'dot',
+      text: `сценариев ${S.compiled.list.length}, активно ${active}${bad ? `, с ошибками ${bad}` : ''}${S.source === 'server' ? ' (сервер)' : ''}`,
+    });
 }
 
 return [out[0].length ? out[0] : null, out[1].length ? out[1] : null, out[2].length ? out[2] : null, out[3].length ? out[3] : null];

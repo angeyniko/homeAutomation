@@ -7,7 +7,7 @@ const { createCommandGateway } = require('../../services/commandGateway');
 const msg = (request = 'setpoints', payload = { room: 'room01', setKey: 'sTemp01', value: 22 }) =>
   ({ type: 'post', request, name: 'igumen', payload });
 
-function setup({ bridgeHandles = false, bridgeResult = { ok: true, value: 22 }, postResult = { ok: true }, timeoutMs = 50 } = {}) {
+function setup({ bridgeHandles = false, bridgeResult = { ok: true, value: 22 }, postResult = { ok: true }, timeoutMs = 50, onExecuted } = {}) {
   const handlePost = jest.fn(async () => postResult);
   const broadcast = jest.fn();
   const bridge = {
@@ -19,7 +19,7 @@ function setup({ bridgeHandles = false, bridgeResult = { ok: true, value: 22 }, 
       return true;
     }),
   };
-  const gw = createCommandGateway({ handlePost, broadcast, bridges: [{ name: 'off', enabled: () => false, handleCommand: jest.fn() }, bridge], timeoutMs });
+  const gw = createCommandGateway({ handlePost, broadcast, bridges: [{ name: 'off', enabled: () => false, handleCommand: jest.fn() }, bridge], timeoutMs, onExecuted });
   return { gw, handlePost, broadcast, bridge };
 }
 
@@ -63,5 +63,26 @@ describe('commandGateway', () => {
     expect(bridge.handleCommand).not.toHaveBeenCalled();
     expect(handlePost).toHaveBeenCalled();
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  test('наблюдатель видит выполненные команды с источником (автоматика узнаёт о ручном управлении)', async () => {
+    const onExecuted = jest.fn();
+    const { gw } = setup({ onExecuted });
+    await gw.execute({ dID: 'igumen', message: msg(), clientId: 'c1' });
+    expect(onExecuted).toHaveBeenLastCalledWith({ dID: 'igumen', message: msg(), source: 'app', result: { ok: true, via: 'config' } });
+    await gw.execute({ dID: 'igumen', message: msg() });
+    expect(onExecuted.mock.calls[1][0].source).toBe('telegram');
+    await gw.execute({ dID: 'igumen', message: msg(), source: 'automation' });
+    expect(onExecuted.mock.calls[2][0].source).toBe('automation');
+    await gw.execute({ dID: 'igumen', message: msg('scenarios', {}), clientId: 'c1' });
+    expect(onExecuted).toHaveBeenCalledTimes(3); // служебные запросы — нет
+  });
+
+  test('наблюдатель: команда тега Modbus — с результатом устройства; ошибка наблюдателя не ломает команду', async () => {
+    const onExecuted = jest.fn(() => { throw new Error('x'); });
+    const { gw } = setup({ bridgeHandles: true, onExecuted });
+    const r = await gw.execute({ dID: 'igumen', message: msg(), clientId: 'c1' });
+    expect(r).toEqual({ ok: true, value: 22, via: 'modbus' });
+    expect(onExecuted.mock.calls[0][0].result).toEqual(r);
   });
 });

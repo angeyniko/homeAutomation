@@ -68,6 +68,28 @@ const routes = [
         props: (route) => ({ scenarioId: String(route.params.id) }),
       },
       {
+        // Регуляторы: поддержание параметра по уставке (выполняет сервер, docs/regulators.md).
+        // Список и состояние видны с уровня 2, создание и правка — с 3
+        path: 'regulators',
+        name: 'Regulators',
+        component: () => import('@/components/RegulatorList.vue'),
+        meta: { requiresAuth: true, requiredLevel: 2, title: 'Регулирование' },
+      },
+      {
+        path: 'regulators/new',
+        name: 'RegulatorNew',
+        component: () => import('@/components/RegulatorEditor.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Регулирование' },
+        props: (route) => ({ template: String(route.query.template || 'empty') }),
+      },
+      {
+        path: 'regulators/:id',
+        name: 'RegulatorEditor',
+        component: () => import('@/components/RegulatorEditor.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Регулирование' },
+        props: (route) => ({ regulatorId: String(route.params.id) }),
+      },
+      {
         // Устройства объекта: devices.json Node-RED (правки уходят в Node-RED через сервер)
         path: 'devices',
         name: 'Devices',
@@ -91,6 +113,14 @@ const routes = [
         path: 'devices/:id',
         name: 'DeviceEditor',
         component: () => import('@/components/DeviceEditor.vue'),
+        meta: { requiresAuth: true, requiredLevel: 3, title: 'Устройства' },
+        props: (route) => ({ deviceId: String(route.params.id) }),
+      },
+      {
+        // ИК-коды передатчика: обучение с пульта, проверка, удаление (коды хранит Node-RED)
+        path: 'devices/:id/ir',
+        name: 'DeviceIr',
+        component: () => import('@/components/DeviceIr.vue'),
         meta: { requiresAuth: true, requiredLevel: 3, title: 'Устройства' },
         props: (route) => ({ deviceId: String(route.params.id) }),
       },

@@ -379,6 +379,8 @@ export default {
           { label: 'Профиль',   action: 'profile'  },
           // Сценарии — настройка (уровень 2), как и маршрут /scenarios
           ...(this.level >= 2 ? [{ label: 'Сценарии', action: 'scenarios' }] : []),
+          // Регулирование (уставки → устройства): смотреть — уровень 2, настраивать — 3
+          ...(this.level >= 2 ? [{ label: 'Регулирование', action: 'regulators' }] : []),
           // Устройства (devices.json Node-RED) — администратор, как и маршрут /devices
           ...(this.level >= 3 ? [{ label: 'Устройства', action: 'devices' }] : []),
           // Пользователи объекта — администратор, как и маршрут /users

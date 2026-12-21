@@ -21,6 +21,10 @@
 //   • поиск новых устройств (post/devicesScan { action: start | stop, durationSec }): команда уходит в
 //     Node-RED этого dID, он присылает ход и итог (init/devicesScan) — сервер хранит последний результат
 //     в памяти и рассылает его администраторам этого dID (response/devicesScan).
+//   • ИК-коды (post/devicesIr { action: list | learn | cancel | send | delete, device, code }): команда
+//     уходит в Node-RED этого dID (коды хранит он, файл ir_codes.json), ответы init/devicesIr { reqId,
+//     action, state, device, code, error?, codes } рассылаются администраторам (response/devicesIr);
+//     последний список кодов хранится в памяти.
 'use strict';
 
 const crypto = require('crypto');
@@ -50,6 +54,7 @@ const manifestSchema = Joi.object({
     room: NAME.allow(null),
     timeoutSec: Joi.number().min(0).allow(null),
     connectItem: NAME.allow(null),
+    ir: Joi.boolean().default(false), // ИК-передатчик: точки отправляют выученные коды (nodeRed/README.md, 3.3)
     points: Joi.array().max(500).items(Joi.object({
       request: Joi.string().valid(...REQUESTS).required(),
       room: NAME.required(),
@@ -58,6 +63,8 @@ const manifestSchema = Joi.object({
       writable: Joi.boolean().default(false),
       min: Joi.number().allow(null),
       max: Joi.number().allow(null),
+      ir: Joi.array().items(Joi.string().max(64)).max(200), // имена ИК-кодов точки
+      safe: Joi.alternatives(Joi.number(), Joi.boolean(), Joi.string().max(100)), // значение при потере связи с сервером
     }).prefs({ stripUnknown: true })).default([]),
   }).prefs({ stripUnknown: true })).default([]),
 }).prefs({ stripUnknown: true });
@@ -120,6 +127,31 @@ const scanSchema = Joi.object({
 }).unknown(true);
 const SCAN_ACTIONS = ['start', 'stop'];
 
+// ИК-коды: запрос приложения и ответ Node-RED
+const IR_ACTIONS = ['list', 'learn', 'cancel', 'send', 'delete'];
+const IR_STATES = ['list', 'waiting', 'saved', 'timeout', 'cancelled', 'sent', 'deleted', 'error'];
+const IR_CODE = Joi.string().pattern(/^[A-Za-z0-9_.-]{1,64}$/);
+const irRequestSchema = Joi.object({
+  action: Joi.string().valid(...IR_ACTIONS).required(),
+  device: Joi.string().max(128).when('action', { is: 'list', then: Joi.optional(), otherwise: Joi.required() }),
+  code: IR_CODE.when('action', { is: Joi.valid('learn', 'send', 'delete'), then: Joi.required(), otherwise: Joi.optional() }),
+}).prefs({ stripUnknown: true });
+const irResultSchema = Joi.object({
+  reqId: Joi.string().max(64).allow(null),
+  action: Joi.string().valid(...IR_ACTIONS).allow(null),
+  state: Joi.string().valid(...IR_STATES).required(),
+  device: Joi.string().max(128).allow(null),
+  code: Joi.string().max(64).allow(null),
+  error: Joi.string().max(500).allow(null, ''),
+  until: Joi.string().max(64).allow(null),
+  codes: Joi.object().pattern(Joi.string().max(128), Joi.array().items(Joi.string().max(64)).max(500)).max(200),
+}).prefs({ stripUnknown: true });
+
+function validateIrResult(payload) {
+  const { error, value } = irResultSchema.validate(payload);
+  return error ? { error: error.message } : { value };
+}
+
 function validateScan(payload) {
   let size = 0;
   try { size = Buffer.byteLength(JSON.stringify(payload)); } catch (e) { return { error: 'не JSON' }; }
@@ -141,6 +173,7 @@ function createDeviceCatalog({
 } = {}) {
   const pendingEdits = new Map(); // reqId → { dID, resolve, reject, timer }
   const lastScan = new Map(); // dID → последний результат поиска (в памяти: нужен только во время настройки)
+  const lastIr = new Map(); // dID → { codes, last } — выученные ИК-коды и последнее событие обучения
 
   // Новое описание — администраторам этого dID (экран «Устройства» обновится сам)
   function pushManifest(dID, payload) {
@@ -153,15 +186,16 @@ function createDeviceCatalog({
     return sent;
   }
 
-  function pushScan(dID, payload) {
+  function pushToAdmins(dID, request, payload) {
     if (!wsManager) return 0;
     let sent = 0;
     for (const { clientId } of wsManager.getUserConnections('VUE_connections', dID)) {
       if (getLevel(clientId) < EDIT_LEVEL) continue;
-      if (wsManager.sendToConnection('VUE_connections', clientId, 'response', 'devicesScan', dID, payload)) sent++;
+      if (wsManager.sendToConnection('VUE_connections', clientId, 'response', request, dID, payload)) sent++;
     }
     return sent;
   }
+  const pushScan = (dID, payload) => pushToAdmins(dID, 'devicesScan', payload);
 
   function nodeRedConnection(dID) {
     const conns = wsManager ? wsManager.getUserConnections('nRED_connections', dID) : [];
@@ -316,7 +350,39 @@ function createDeviceCatalog({
 
   const getScan = (dID) => lastScan.get(dID) || null;
 
-  return { accept, getForApp, edit, onEditResult, scan, onScanResult, getScan, EDIT_LEVEL };
+  // ИК-коды: команда → Node-RED; ответ придёт отдельно (onIrResult)
+  function ir(dID, request, actor) {
+    const { error, value } = irRequestSchema.validate(request || {});
+    if (error) throw editError('BAD_REQUEST', error.message);
+    const conn = nodeRedConnection(dID);
+    if (!conn) throw editError('NODERED_OFFLINE', 'Node-RED объекта не подключён — ИК-коды недоступны');
+    const reqId = uuid();
+    conn.connection.ws.send(JSON.stringify({ type: 'post', request: 'devicesIr', name: dID, payload: { reqId, ...value } }));
+    if (value.action !== 'list') {
+      log.logInfoMessage(`[deviceCatalog] - ${dID}: ИК ${value.action} ${value.device}${value.code ? `/${value.code}` : ''} от ${actor?.username || '?'}`);
+    }
+    return { reqId, ...value };
+  }
+
+  // Ответ Node-RED: init/devicesIr
+  function onIrResult(dID, payload) {
+    const { error, value } = validateIrResult(payload);
+    if (error) {
+      log.logErrorMessage(`[deviceCatalog] - ${dID}: ответ ИК отклонён: ${error}`);
+      return { ok: false, error };
+    }
+    const prev = lastIr.get(dID) || { codes: {} };
+    const result = { ...value, codes: value.codes || prev.codes, receivedAt: new Date().toISOString() };
+    lastIr.set(dID, result);
+    if (!['list', 'waiting'].includes(value.state)) {
+      log.logInfoMessage(`[deviceCatalog] - ${dID}: ИК ${value.device || ''}${value.code ? `/${value.code}` : ''}: ${value.state}${value.error ? ` — ${value.error}` : ''}`);
+    }
+    return { ok: true, pushed: pushToAdmins(dID, 'devicesIr', result) };
+  }
+
+  const getIr = (dID) => lastIr.get(dID) || null;
+
+  return { accept, getForApp, edit, onEditResult, scan, onScanResult, getScan, ir, onIrResult, getIr, EDIT_LEVEL };
 }
 
 let instance = null;
@@ -324,6 +390,7 @@ module.exports = {
   createDeviceCatalog,
   validateManifest,
   validateScan,
+  validateIrResult,
   applyRooms,
   init: (deps) => { instance = createDeviceCatalog(deps); return instance; },
   get: () => {
