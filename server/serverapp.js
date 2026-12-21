@@ -28,6 +28,7 @@ const scenarioService = require('./services/scenarioService.js');
 const modeService = require('./services/modeService.js');
 const deviceCatalog = require('./services/deviceCatalog.js');
 const { createCommandGateway } = require('./services/commandGateway.js');
+const configStore = require('./services/configStore.js');
 const automationService = require('./services/automationService.js');
 
 const { addMessageToQueue, processAllQueues, messageQueue, onDeviceMessage } = require('./services/messageStore.js');
@@ -177,6 +178,14 @@ const handleShutdown = async (exitCode = 0) => {
     if (MODBUS_RTU_ENABLED) {
       modbusRtuBridge.stop();
       safeWrite('✅ Modbus RTU остановлен');
+    }
+    // Значения датчиков из очереди и кэша — на диск (обычно пишутся раз в CONFIG_FLUSH_SEC)
+    try {
+      await processAllQueues();
+      const { written, failed } = await configStore.flushDirty();
+      safeWrite(`✅ Config-файлы записаны: ${written}${failed ? `, ошибок ${failed}` : ''}`);
+    } catch (e) {
+      safeWrite(`⚠️ Config-файлы не записаны: ${e.message}`);
     }
 
     // 2. Закрываем WebSocket-серверы и их соединения через wsManager
@@ -399,6 +408,18 @@ setInterval(async () => {
     logger.logErrorMessage(`[Serverapp] - processAllQueues: ${error.message}`);
   }
 }, QUEUE_PROCESS_INTERVAL).unref();
+
+// Config-файлы со значениями датчиков — на диск раз в CONFIG_FLUSH_SEC (по умолчанию 180 с, 15…3600):
+// значения уже в кэше и видны всем сразу, редкая запись бережёт SD-карту. При остановке — запись сразу.
+const CONFIG_FLUSH_MS = Math.max(15, Math.min(3600, Number(process.env.CONFIG_FLUSH_SEC) || 180)) * 1000;
+setInterval(() => {
+  configStore.flushDirty()
+    .then(({ written, failed }) => {
+      if (written || failed) logger.logDevMessage(`[Serverapp] - config-файлы записаны: ${written}, ошибок ${failed}`);
+    })
+    .catch((error) => logger.logErrorMessage(`[Serverapp] - flushDirty: ${error.message}`));
+}, CONFIG_FLUSH_MS).unref();
+logger.logInfoMessage(`[Serverapp] - значения датчиков пишутся в config-файлы раз в ${CONFIG_FLUSH_MS / 1000} с`);
 
 // 2) Очистка rate-limit и закрытие соединений Dashboard, которые дольше
 //    AUTH_TIMEOUT_MS остаются без входа (один таймер на процесс).

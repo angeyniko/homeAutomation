@@ -27,7 +27,7 @@ const regulatorStore = require('./regulatorStore.js').createRegulatorStore();
 const notificationStore = createNotificationStore();
 const scenarioStore = createScenarioStore();
 
-const { writeFileSafely, readFileSafely } = require('./configStore');
+const { writeFileSafely, readFileSafely, markDirty } = require('./configStore');
 
 // ── Утилиты ─────────────────────────────────────────────────────────────
 function getClientIP(clientId) {
@@ -129,8 +129,9 @@ async function handlePostNodeRED(clientId, message) {
     lastUpdate: new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }),
   };
 
-  await writeFileSafely(filePath, JSON.stringify(data, null, 2));
-  logger.logDevMessage(`[messageHandlers] - handlePostNodeRED - сохранено ${filePath}`);
+  // Значение уже в кэше (его видят все читатели); на диск — отложенной записью раз в CONFIG_FLUSH_SEC
+  markDirty(filePath);
+  logger.logDevMessage(`[messageHandlers] - handlePostNodeRED - обновлено ${filePath}`);
   return 'ok';
 }
 

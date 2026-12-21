@@ -105,6 +105,38 @@ async function writeFileSafely(filePath, content) {
     }
 }
 
+// Отложенная запись (значения датчиков, services/messageStore.js): объект в кэше уже изменён и сразу
+// виден всем читателям (приложение, уведомления, Telegram, автоматика); на диск файл пишется одной записью
+// раз в CONFIG_FLUSH_SEC (flushDirty по таймеру serverapp.js и при остановке сервера) — меньше износ SD-карты.
+// Прямая запись (writeFileSafely) пишет весь объект кэша, отложенные значения в ней тоже сохраняются.
+const dirty = new Set();
+
+function markDirty(filePath) {
+    assertInsideDataDir(filePath);
+    dirty.add(filePath);
+}
+
+async function flushDirty() {
+    const paths = [...dirty];
+    dirty.clear();
+    let written = 0;
+    let failed = 0;
+    for (const filePath of paths) {
+        if (!fileCache.has(filePath)) continue;
+        try {
+            await writeFileSafely(filePath, JSON.stringify(fileCache.get(filePath), null, 2));
+            written++;
+        } catch (err) {
+            dirty.add(filePath); // повторим при следующей записи
+            failed++;
+            logger.logErrorMessage(`[ConfigStore] - flushDirty - ${filePath}: ${err.message}`);
+        }
+    }
+    return { written, failed };
+}
+
+const dirtyCount = () => dirty.size;
+
 // notification        — <dID>_notification.json: условия уведомлений (services/notificationStore.js)
 // notification_status — <dID>_notification_status.json: статусы уведомлений (ON/OFF, флаг прочтения)
 // camera_alerts       — <dID>_camera_alerts.json: что делать при движении в кадре (services/cameraAlertStore.js)
@@ -210,4 +242,5 @@ async function readFileIfExists(dID, typeConfig) {
 
 module.exports = {
   writeFileSafely, readFileSafely, readFileIfExists, fileCache, resolveConfigPath, CONFIG_TYPES,
+  markDirty, flushDirty, dirtyCount,
 };

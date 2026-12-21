@@ -284,3 +284,45 @@ describe('ConfigStore: защита путей', () => {
       .toBe(path.join(process.env.DATA_DIR, 'angey_bmax_schedules.json'));
   });
 });
+
+describe('отложенная запись (значения датчиков)', () => {
+  const { markDirty, flushDirty, dirtyCount, fileCache } = require('../../services/configStore');
+  beforeEach(() => {
+    jest.clearAllMocks();
+    fs.access.mockResolvedValue();
+    fs.writeFile.mockResolvedValue();
+    fs.rename.mockResolvedValue();
+  });
+
+  test('изменённый в кэше файл пишется одной записью при flushDirty; повторная — ничего не пишет', async () => {
+    fs.readFile.mockRejectedValue(Object.assign(new Error('нет'), { code: 'ENOENT' }));
+    const { data, filePath } = await readFileSafely('lazy1', 'config');
+    fs.writeFile.mockClear();
+    data.room01 = { sensors: { dTemp01: { value: 20 } } };
+    markDirty(filePath);
+    data.room01.sensors.dTemp01.value = 21; // ещё одно значение до записи
+    markDirty(filePath);
+    expect(fs.writeFile).not.toHaveBeenCalled();
+    expect(dirtyCount()).toBe(1);
+    expect(await flushDirty()).toEqual({ written: 1, failed: 0 });
+    expect(fs.writeFile).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fs.writeFile.mock.calls[0][1]).room01.sensors.dTemp01.value).toBe(21);
+    expect(fileCache.get(filePath)).toBe(data); // объект кэша тот же — читатели не теряют ссылку
+    expect(await flushDirty()).toEqual({ written: 0, failed: 0 });
+  });
+
+  test('ошибка записи — файл остаётся изменённым и пишется в следующий раз', async () => {
+    fs.readFile.mockRejectedValue(Object.assign(new Error('нет'), { code: 'ENOENT' }));
+    const { filePath } = await readFileSafely('lazy2', 'config');
+    fs.writeFile.mockClear();
+    markDirty(filePath);
+    fs.writeFile.mockRejectedValueOnce(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }));
+    expect(await flushDirty()).toEqual({ written: 0, failed: 1 });
+    expect(dirtyCount()).toBe(1);
+    expect(await flushDirty()).toEqual({ written: 1, failed: 0 });
+  });
+
+  test('вне каталога данных — отказ', () => {
+    expect(() => markDirty('/etc/passwd')).toThrow(expect.objectContaining({ code: 'BAD_PATH' }));
+  });
+});

@@ -1,5 +1,7 @@
 // services/messageStore.js
 // Очередь входящих данных датчиков (post от NodeRED и моста Modbus) перед записью в config-файл dID.
+// Обработка очереди меняет config-файл в кэше (configStore.markDirty); на диск он пишется раз в
+// CONFIG_FLUSH_SEC (serverapp.js, configStore.flushDirty).
 //
 // Ключ записи: type|name|request|room|item_name — повтор с тем же ключом заменяет значение,
 // поэтому в файл попадает только последнее значение каждого датчика.
