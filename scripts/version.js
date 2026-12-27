@@ -61,59 +61,109 @@ function nodeRedChanged() {
   return { changed: files.length > 0, tag, files };
 }
 
-const args = process.argv.slice(2);
-const arg = args.find((a) => !a.startsWith('--'));
+// <part>/VERSION.md: таблицы между метками versions:current и versions:releases.
+// Текущие версии — из package.json; строка выпуска X.X.X.X добавляется (или заменяется) с сегодняшней датой.
+const DOC_PARTS = [['client', 'Приложение (client)'], ['server', 'Сервер (server)'], ['nodeRed', 'Node-RED (nodeRed)']];
+const RELEASE_ROW = /^\| `version_([\d_]+)` \| ([^|]*) \| ([^|]*) \| ([^|]*) \| ([^|]*) \|$/;
 
-if (!arg) {
-  const v = versions();
-  for (const [p, ver] of Object.entries(v)) console.log(`${p.padEnd(8)} ${ver}`);
-  if (args.includes('--check')) {
-    const bad = problems(v);
-    if (bad.length) {
-      bad.forEach((b) => console.log(`✖ ${b}`));
-      console.log('исправьте: node scripts/version.js X.X.X.X');
-      process.exit(1);
-    }
-    console.log(v.nodeRed === v.server
-      ? 'версии совпадают'
-      : `клиент и сервер совпадают; Node-RED ${v.nodeRed} — без изменений с выпуска своей версии`);
+function replaceBlock(text, name, lines) {
+  const re = new RegExp(`(<!-- versions:${name}[^\\n]*-->\\n)[\\s\\S]*?(<!-- /versions:${name} -->)`);
+  if (!re.test(text)) return null;
+  return text.replace(re, (m, open, close) => `${open}${lines.join('\n')}\n${close}`);
+}
+
+function renderVersionDocs(text, v, today) {
+  const current = ['| Часть | Версия |', '|---|---|', ...DOC_PARTS.map(([p, title]) => `| ${title} | ${v[p]} |`)];
+  const block = (text.match(/<!-- versions:releases[^\n]*-->\n([\s\S]*?)<!-- \/versions:releases -->/) || [])[1] || '';
+  const rows = new Map();
+  for (const line of block.split('\n')) {
+    const m = line.trim().match(RELEASE_ROW);
+    if (m) rows.set(m[1].replace(/_/g, '.'), m.slice(2).map((x) => x.trim()));
   }
-  process.exit(0);
+  const prev = rows.get(v.server);
+  rows.set(v.server, [prev ? prev[0] : today, v.client, v.server, v.nodeRed]);
+  const releases = ['| Выпуск (тег) | Дата | Приложение | Сервер | Node-RED |', '|---|---|---|---|---|',
+    ...[...rows.entries()].sort((a, b) => compare(b[0], a[0]))
+      .map(([ver, c]) => `| \`version_${ver.replace(/\./g, '_')}\` | ${c.join(' | ')} |`)];
+  const step = replaceBlock(text, 'current', current);
+  return step === null ? null : replaceBlock(step, 'releases', releases);
 }
 
-if (!RE.test(arg)) {
-  console.error(`версия — X.X.X.X, получено «${arg}»`);
-  process.exit(1);
+function writeVersionDocs(v) {
+  const d = new Date();
+  const today = [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map((n) => String(n).padStart(2, '0')).join('.');
+  for (const [p] of DOC_PARTS) {
+    const f = path.join(ROOT, p, 'VERSION.md');
+    if (!fs.existsSync(f)) continue;
+    const next = renderVersionDocs(fs.readFileSync(f, 'utf8'), v, today);
+    if (next === null) {
+      console.error(`${p}/VERSION.md: нет меток versions:current / versions:releases — таблицы не обновлены`);
+      continue;
+    }
+    fs.writeFileSync(f, next);
+  }
 }
 
-let withNodeRed;
-if (args.includes('--nodered')) withNodeRed = true;
-else if (args.includes('--no-nodered')) withNodeRed = false;
-else {
-  const nr = nodeRedChanged();
-  withNodeRed = nr.changed;
-  console.log(nr.changed
-    ? `Node-RED: код менялся с ${nr.tag || 'начала'} (${nr.files.slice(0, 5).join(', ')}${nr.files.length > 5 ? ', …' : ''}) — версия обновляется`
-    : `Node-RED: код не менялся с ${nr.tag} — версия остаётся ${read('nodeRed').appVersion}`);
-}
+module.exports = { renderVersionDocs, versions };
 
-const targets = withNodeRed ? PARTS : ['client', 'server'];
-for (const p of targets) {
-  const text = fs.readFileSync(file(p), 'utf8');
-  // Только значение appVersion: остальной файл (порядок ключей, отступы) не трогаем
-  const next = text.replace(/("appVersion"\s*:\s*")[^"]*(")/, `$1${arg}$2`);
-  if (next === text && !text.includes(`"appVersion": "${arg}"`)) {
-    console.error(`${p}/package.json: нет поля appVersion`);
+function main() {
+  const args = process.argv.slice(2);
+  const arg = args.find((a) => !a.startsWith('--'));
+
+  if (!arg) {
+    const v = versions();
+    for (const [p, ver] of Object.entries(v)) console.log(`${p.padEnd(8)} ${ver}`);
+    if (args.includes('--check')) {
+      const bad = problems(v);
+      if (bad.length) {
+        bad.forEach((b) => console.log(`✖ ${b}`));
+        console.log('исправьте: node scripts/version.js X.X.X.X');
+        process.exit(1);
+      }
+      console.log(v.nodeRed === v.server
+        ? 'версии совпадают'
+        : `клиент и сервер совпадают; Node-RED ${v.nodeRed} — без изменений с выпуска своей версии`);
+    }
+    process.exit(0);
+  }
+
+  if (!RE.test(arg)) {
+    console.error(`версия — X.X.X.X, получено «${arg}»`);
     process.exit(1);
   }
-  fs.writeFileSync(file(p), next);
+
+  let withNodeRed;
+  if (args.includes('--nodered')) withNodeRed = true;
+  else if (args.includes('--no-nodered')) withNodeRed = false;
+  else {
+    const nr = nodeRedChanged();
+    withNodeRed = nr.changed;
+    console.log(nr.changed
+      ? `Node-RED: код менялся с ${nr.tag || 'начала'} (${nr.files.slice(0, 5).join(', ')}${nr.files.length > 5 ? ', …' : ''}) — версия обновляется`
+      : `Node-RED: код не менялся с ${nr.tag} — версия остаётся ${read('nodeRed').appVersion}`);
+  }
+
+  const targets = withNodeRed ? PARTS : ['client', 'server'];
+  for (const p of targets) {
+    const text = fs.readFileSync(file(p), 'utf8');
+    // Только значение appVersion: остальной файл (порядок ключей, отступы) не трогаем
+    const next = text.replace(/("appVersion"\s*:\s*")[^"]*(")/, `$1${arg}$2`);
+    if (next === text && !text.includes(`"appVersion": "${arg}"`)) {
+      console.error(`${p}/package.json: нет поля appVersion`);
+      process.exit(1);
+    }
+    fs.writeFileSync(file(p), next);
+  }
+  if (withNodeRed) {
+    execFileSync(process.execPath, [path.join(ROOT, 'nodeRed', 'build.js')], { cwd: path.join(ROOT, 'nodeRed'), stdio: 'inherit' });
+  }
+  writeVersionDocs(versions());
+  const bad = problems(versions());
+  if (bad.length) {
+    bad.forEach((b) => console.error(`✖ ${b}`));
+    process.exit(1);
+  }
+  console.log(`версия ${arg}: ${targets.join(', ')}; тег выпуска — version_${arg.replace(/\./g, '_')}`);
 }
-if (withNodeRed) {
-  execFileSync(process.execPath, [path.join(ROOT, 'nodeRed', 'build.js')], { cwd: path.join(ROOT, 'nodeRed'), stdio: 'inherit' });
-}
-const bad = problems(versions());
-if (bad.length) {
-  bad.forEach((b) => console.error(`✖ ${b}`));
-  process.exit(1);
-}
-console.log(`версия ${arg}: ${targets.join(', ')}; тег выпуска — version_${arg.replace(/\./g, '_')}`);
+
+if (require.main === module) main();

@@ -15,6 +15,17 @@ describe('версии выпуска', () => {
     expect(compareVersions(v.nodeRed, v.server)).toBeLessThanOrEqual(0);
   });
 
+  test('VERSION.md в client, server, nodeRed: таблицы совпадают с package.json (scripts/version.js)', () => {
+    const { renderVersionDocs, versions } = require('../../../scripts/version.js');
+    const v = versions();
+    for (const p of ['client', 'server', 'nodeRed']) {
+      const text = fs.readFileSync(path.join(ROOT, p, 'VERSION.md'), 'utf8');
+      expect(text).toContain(`| ${v[p]} |`);
+      // таблицы уже в актуальном виде: строка выпуска текущей версии есть, пересборка ничего не меняет
+      expect(renderVersionDocs(text, v, '01.01.00')).toBe(text);
+    }
+  });
+
   test('версия встроена в потоки Node-RED (init_ws)', () => {
     const flows = fs.readFileSync(path.join(ROOT, 'nodeRed', 'flows.json'), 'utf8');
     expect(flows).toContain(`version: '${appVersion('nodeRed')}'`);

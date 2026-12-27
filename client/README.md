@@ -1,6 +1,6 @@
 # vue-app
 
-История версий — в [README.md](../README.md) в корне репозитория.
+Текущая версия, совместимость с сервером и Node-RED, как узнать версию — [VERSION.md](VERSION.md). История выпусков — [server/README.md, «История»](../server/README.md).
 
 ## Project setup
 ```
