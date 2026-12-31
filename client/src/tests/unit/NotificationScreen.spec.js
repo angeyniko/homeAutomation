@@ -59,6 +59,14 @@ describe('NotificationScreen: новое уведомление', () => {
     expect(store.getters['notifications/editor'].open).toBe(false);
   });
 
+  test('открыт — прокрутка страницы отключена (класс на <html>), закрыт — снова включена', async () => {
+    const { wrapper, close } = await setup();
+    expect(document.documentElement.classList.contains('is-scroll-locked')).toBe(true);
+    await close();
+    expect(document.documentElement.classList.contains('is-scroll-locked')).toBe(false);
+    wrapper.unmount();
+  });
+
   test('ON → по умолчанию: условие ≠, текущее значение, канал Веб, остальное не выбрано', async () => {
     const { wrapper, posts, close } = await setup();
     await wrapper.find('[data-test="enabled"]').setValue(true);

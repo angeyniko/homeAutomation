@@ -159,6 +159,7 @@ import { clone, validateConditions } from '@/utils/alertConditions';
 import AlertConditions from './AlertConditions.vue';
 import { TITLE_EDIT_LEVEL } from '@/store/modules/paramTitles';
 import logger from '@/store/modules/logger.js';
+import { setScrollLock, unlockScroll } from '@/utils/scrollLock';
 
 // Значение с плашки: число или 'ON'/'OFF'
 const asBool = (v) => (v === true || v === 'ON' ? true : v === false || v === 'OFF' ? false : null);
@@ -190,6 +191,9 @@ export default {
       return 'В Telegram — пользователям этого объекта, подключившим бота (Профиль → Telegram).';
     },
     ...mapGetters('notifications', ['editor', 'itemOf']),
+    shown() {
+      return Boolean(this.editor.open && this.target);
+    },
     ...mapGetters('paramTitles', ['titleOf']),
     ...mapGetters('sortParams', ['getSensorTitle']),
     ...mapGetters(['level']),
@@ -225,7 +229,16 @@ export default {
     },
   },
 
+  beforeUnmount() {
+    unlockScroll(this);
+  },
+
   watch: {
+    // Открыта — страница под панелью не прокручивается и не показывает полосу прокрутки
+    shown: {
+      immediate: true,
+      handler(open) { setScrollLock(this, open); },
+    },
     // Новое открытие — форма из существующего уведомления или по умолчанию
     'editor.open': {
       immediate: true,

@@ -102,6 +102,7 @@
 
 <script>
 import { getTone } from '@/utils/tone';
+import { setScrollLock, unlockScroll } from '@/utils/scrollLock';
 
 const ANGLE_THRESHOLD = 20; // градусов поворота на один шаг
 const WHEEL_THRESHOLD = 50; // накопленный deltaY на один шаг (один «щелчок» колеса ≈ 100)
@@ -219,6 +220,11 @@ export default {
   },
 
   watch: {
+    // Открыт — страница под панелью не прокручивается и не показывает полосу прокрутки
+    visible: {
+      immediate: true,
+      handler(open) { setScrollLock(this, open); },
+    },
     // Родитель — источник истины (в том числе при откате неудачной отправки)
     setPoint(newVal) {
       this.currentValue = normalizeValue(newVal);
@@ -231,6 +237,7 @@ export default {
 
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);
+    unlockScroll(this);
   },
 
   methods: {

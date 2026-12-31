@@ -82,6 +82,20 @@ describe('SetpointScreen', () => {
     r.unmount();
   });
 
+  test('прокрутка страницы: отключена, пока экран открыт; два экрана — снимается после закрытия последнего', async () => {
+    const locked = () => document.documentElement.classList.contains('is-scroll-locked');
+    const a = make({ setPoint: 20 });
+    expect(locked()).toBe(true);
+    await a.setProps({ visible: false });
+    expect(locked()).toBe(false);
+    await a.setProps({ visible: true });
+    const b = make({ setPoint: 'ON' });
+    a.unmount();
+    expect(locked()).toBe(true);
+    b.unmount();
+    expect(locked()).toBe(false);
+  });
+
   test('Esc закрывает', async () => {
     const w = make({ setPoint: 20 });
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));

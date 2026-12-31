@@ -97,6 +97,11 @@ body,
   padding: 0;
 }
 
+/* Открыт полноэкранный экран (уставка, уведомление): страница под ним не прокручивается,
+   полосы прокрутки нет — экран закрывает окно целиком (utils/scrollLock.js) */
+html.is-scroll-locked,
+html.is-scroll-locked body { overflow: hidden; }
+
 #app {
   font-family: Avenir, Helvetica, Arial, sans-serif;
   text-align: center;
