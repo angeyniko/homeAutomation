@@ -961,105 +961,143 @@ nav a.router-link-exact-active {
 .setpoint-close:focus-visible { color: var(--orange); }
 .setpoint-close:active { transform: scale(0.9); }
 
-/* Центральная область */
+/* Центральная область: шкала, под ней −/+ и строка состояния */
 .setpoint-center-area {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-bottom: 10vh; /* Чуть поднимаем круг, чтобы не перекрывался пальцем */
-}
-/* --- ВНЕШНЯЯ ОКРУЖНОСТЬ --- */
-.setpoint-outer-ring {
-  width: 85vw;
-  height: 85vw;
-  max-width: 420px;
-  max-height: 420px;
-  border-radius: 50%;
-  background: var(--glass);         /* стеклянная плашка, как карточки приложения */
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  touch-action: none;
-}
-
-/* Кнопки + и − — круглые, как кнопки-значки приложения (оранжевая обводка при нажатии) */
-.setpoint-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 52px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 2rem;
-  font-weight: 400;
-  line-height: 1;
-  color: var(--light_font);
-  background: var(--glass-strong);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 50%;
-  padding: 0;
-  cursor: pointer;
-  z-index: 2;
-}
-.setpoint-btn:hover,
-.setpoint-btn:focus-visible { border-color: var(--orange); }
-.setpoint-btn.minus { left: 1.5%; }
-.setpoint-btn.plus { right: 1.5%; }
-.setpoint-btn:active { transform: translateY(-50%) scale(0.9); }
-
-/* --- ВНУТРЕННЯЯ ОКРУЖНОСТЬ (раньше было два правила; слиты, вид прежний) --- */
-.setpoint-inner-circle {
-  width: 65%;
-  height: 65%;
-  max-width: 400px;
-  max-height: 400px;
-  border-radius: 50%;
-  background: var(--glass-strong);  /* выбранная плашка */
-  border: 2px solid var(--orange);  /* акцент приложения, как у включённого переключателя */
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  pointer-events: none; /* Клики по цифрам не мешают свайпу */
+  gap: 1.75rem;
+  padding: 1rem 1rem 10vh; /* чуть поднимаем шкалу, чтобы не перекрывалась пальцем */
 }
 
-/* Значения внутри круга */
+/* --- ДУГОВАЯ ШКАЛА (270°, снизу открыта) --- */
+.setpoint-dial {
+  position: relative;
+  width: min(80vw, 340px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  touch-action: none;
+}
+.setpoint-arc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;             /* касания — на шкалу (свайп, переключение) */
+}
+.setpoint-arc circle { fill: none; }
+.setpoint-arc-track {
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 14;
+  stroke-linecap: round;
+}
+.setpoint-arc-value {
+  stroke: var(--orange);            /* акцент приложения: от минимума до уставки */
+  stroke-width: 14;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.15s ease-out;
+}
+.setpoint-arc .setpoint-arc-actual { /* текущее значение — точка на шкале */
+  fill: #1E1E31;
+  stroke: #ffffff;
+  stroke-width: 3;
+}
+/* Вкл/выкл: выключено — дуги нет, включено — вся дуга */
+.setpoint-dial.is-toggle:not(.is-on) .setpoint-arc-value { stroke: transparent; }
+
+.setpoint-dial-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  pointer-events: none;             /* клики по цифрам не мешают свайпу */
+}
+.setpoint-dial-label {
+  font-size: 0.8rem;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: rgba(224, 223, 231, calc(0.7 + var(--glass-muted-lift, 0)));
+}
+.setpoint-dial-limit {              /* мин и макс у концов дуги */
+  position: absolute;
+  bottom: 10%;
+  font-size: 0.75rem;
+  color: rgba(224, 223, 231, calc(0.6 + var(--glass-muted-lift, 0)));
+  pointer-events: none;
+}
+.setpoint-dial-limit.is-low { left: 14.5%; }
+.setpoint-dial-limit.is-high { right: 14.5%; }
+
+/* Значения в центре шкалы */
 .setpoint-value-row {
   display: flex;
   align-items: baseline;
   gap: 0.1em;
 }
 .setpoint-value-large {
-  font-size: clamp(3.5rem, 18vw, 6rem);
+  font-size: clamp(3.5rem, 17vw, 4.5rem);
   font-weight: 700;                 /* как .sensor-set-value */
   color: var(--tone-color);         /* тон уставки */
   line-height: 1;
-  letter-spacing: -1px;
+  letter-spacing: -2px;
 }
 .setpoint-unit-large {
-  font-size: clamp(1.2rem, 6vw, 1.8rem);
+  font-size: clamp(1.2rem, 6vw, 1.5rem);
   color: var(--tone-color);
-  font-weight: 400;                 /* как .unit на плашке */
+  font-weight: 500;
   opacity: 0.85;
 }
-
-/* Фактическое значение (в 3 раза меньше) */
-.setpoint-actual-small {
-  font-size: clamp(1rem, 5vw, 1.6rem);
-  font-weight: 500;                 /* как .sensor-actual-value */
-  color: rgba(255, 255, 255, calc(0.5 + var(--glass-muted-lift, 0)));
-  margin-top: 0.2em;
+.setpoint-actual-small {            /* «сейчас 20.1 °C» */
+  font-size: 0.95rem;
+  color: rgba(224, 223, 231, calc(0.7 + var(--glass-muted-lift, 0)));
   display: flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 0.3em;
 }
+.setpoint-actual-small b { color: #ffffff; font-weight: 600; }
+.setpoint-actual-label { text-transform: lowercase; }
 
+/* Кнопки − и + под шкалой — «таблетки» */
+.setpoint-buttons {
+  display: flex;
+  gap: 1rem;
+}
+.setpoint-btn {
+  width: 7.5rem;
+  height: 3.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.75rem;
+  line-height: 1;
+  color: var(--light_font);
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 1.75rem;
+  padding: 0;
+  cursor: pointer;
+}
+.setpoint-btn:hover,
+.setpoint-btn:focus-visible { border-color: var(--orange); }
+.setpoint-btn:active { transform: scale(0.95); }
+.setpoint-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; border-color: rgba(255, 255, 255, 0.25); }
+
+/* Строка состояния: нагрев (тёплый тон) / охлаждение (холодный) / достигнута */
+.setpoint-status {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--tone-color);
+}
+.setpoint-screen:not(.is-warm):not(.is-cool) .setpoint-status {
+  color: rgba(224, 223, 231, calc(0.7 + var(--glass-muted-lift, 0)));
+}
 
 /* Режим ПК (кнопок −/+ нет): подсказка и курсор «рука» */
 .setpoint-hint {
@@ -1073,14 +1111,17 @@ nav a.router-link-exact-active {
   font-size: 0.85rem;
   color: rgba(255, 255, 255, calc(0.45 + var(--glass-muted-lift, 0)));
 }
-.setpoint-screen.is-desktop .setpoint-outer-ring { cursor: grab; }
-.setpoint-screen.is-desktop .setpoint-outer-ring:active { cursor: grabbing; }
-/* Вкл/выкл (реле): весь круг — кнопка-переключатель, кнопок −/+ нет */
-.setpoint-screen .setpoint-outer-ring.is-toggle { cursor: pointer; }
-.setpoint-outer-ring.is-toggle:active .setpoint-inner-circle { transform: scale(0.96); }
-.setpoint-outer-ring.is-toggle:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; }
-.setpoint-inner-circle { transition: transform 0.1s; }
-.setpoint-actual-label { font-size: 0.6em; font-weight: 400; margin-right: 0.3em; text-transform: lowercase; }
+.setpoint-screen.is-desktop .setpoint-dial { cursor: grab; }
+.setpoint-screen.is-desktop .setpoint-dial:active { cursor: grabbing; }
+/* Вкл/выкл (реле): вся шкала — кнопка-переключатель, кнопок −/+ нет */
+.setpoint-screen .setpoint-dial.is-toggle { cursor: pointer; }
+.setpoint-dial.is-toggle:active .setpoint-dial-center { transform: scale(0.96); }
+.setpoint-dial.is-toggle:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; }
+.setpoint-dial-center { transition: transform 0.1s; }
+@media (prefers-reduced-motion: reduce) {
+  .setpoint-arc-value,
+  .setpoint-dial-center { transition: none; }
+}
 
 
 /* ===== 6.1 ЭКРАН УВЕДОМЛЕНИЯ (NotificationScreen.vue) ===== */

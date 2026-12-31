@@ -1,7 +1,8 @@
 <!-- components/SetpointScreen.vue -->
 <!-- Полноэкранная панель изменения значения (уставка, часы/минуты расписания, порог и т.п.).
      Подключается в MainView.vue; сам рендерится в <body> через Teleport.
-     Значение меняется кнопками −/+ или круговым свайпом по внешнему кольцу.
+     Вид — дуговая шкала (270°): дуга от минимума до уставки, отметка текущего значения, под шкалой −/+
+     и строка состояния («Нагрев до уставки»). Значение меняется кнопками −/+ или круговым свайпом по шкале.
      Вкл/выкл (реле, освещение): кнопок −/+ нет — переключение нажатием на круг (или Enter / пробел). -->
 <template>
   <Teleport to="body">
@@ -28,13 +29,13 @@
         >✕</button>
       </div>
 
-      <!-- Центральный блок -->
+      <!-- Центральный блок: дуговая шкала (270°), под ней −/+ и строка состояния -->
       <div class="setpoint-center-area">
-        <!-- Внешняя окружность: круговой свайп -->
+        <!-- Шкала: круговой свайп; у вкл/выкл — переключатель -->
         <div
           ref="ring"
-          class="setpoint-outer-ring"
-          :class="{ 'is-toggle': isBoolean }"
+          class="setpoint-dial"
+          :class="{ 'is-toggle': isBoolean, 'is-on': isBoolean && currentValue === true }"
           :role="isBoolean ? 'switch' : null"
           :aria-checked="isBoolean ? String(currentValue) : null"
           :aria-label="isBoolean ? `${paramTitle}: ${displayValue}. Нажмите, чтобы переключить` : null"
@@ -48,42 +49,48 @@
           @pointercancel="onPointerUp"
           @click.self="onRingClick"
         >
-          <!-- Кнопки −/+ только в мобильном режиме; на ПК — колесо, стрелки ↑↓ и перетаскивание кольца -->
-          <button
-            v-if="mobile && !isBoolean"
-            type="button"
-            class="setpoint-btn minus"
-            aria-label="Уменьшить"
-            @pointerdown.stop
-            @click="changeValue(-1)"
-          >
-            <span>−</span>
-          </button>
+          <svg class="setpoint-arc" viewBox="0 0 300 300" aria-hidden="true">
+            <circle class="setpoint-arc-track" cx="150" cy="150" :r="ARC_R" :stroke-dasharray="`${ARC_LEN} ${ARC_FULL}`" transform="rotate(135 150 150)" />
+            <circle class="setpoint-arc-value" cx="150" cy="150" :r="ARC_R" :stroke-dasharray="`${progressLen} ${ARC_FULL}`" transform="rotate(135 150 150)" />
+            <circle v-if="actualMark" class="setpoint-arc-actual" :cx="actualMark.x" :cy="actualMark.y" r="8" data-test="setpoint-actual-mark" />
+          </svg>
 
-          <!-- Внутренняя окружность: значение -->
-          <div class="setpoint-inner-circle">
+          <div class="setpoint-dial-center">
+            <span class="setpoint-dial-label">{{ isBoolean ? 'Состояние' : 'Уставка' }}</span>
             <div class="setpoint-value-row">
               <span class="setpoint-value-large">{{ displayValue }}</span>
               <span v-if="unit && !isBoolean" class="setpoint-unit-large">{{ unit }}</span>
             </div>
-
             <div v-if="hasActual" class="setpoint-actual-small" data-test="setpoint-actual">
-              <span class="setpoint-actual-label">сейчас</span>
-              {{ actualText }}<span v-if="unit && !isBoolean" class="unit">{{ unit }}</span>
+              <span class="setpoint-actual-label">сейчас</span> <b>{{ actualText }}<span v-if="unit && !isBoolean" class="unit">{{ unit }}</span></b>
             </div>
           </div>
 
+          <template v-if="!isBoolean">
+            <span class="setpoint-dial-limit is-low">{{ limitText(low) }}</span>
+            <span class="setpoint-dial-limit is-high">{{ limitText(high) }}</span>
+          </template>
+        </div>
+
+        <!-- Кнопки −/+ только в мобильном режиме; на ПК — колесо, стрелки ↑↓ и перетаскивание по шкале -->
+        <div v-if="mobile && !isBoolean" class="setpoint-buttons">
           <button
-            v-if="mobile && !isBoolean"
+            type="button"
+            class="setpoint-btn minus"
+            aria-label="Уменьшить"
+            :disabled="atLow"
+            @click="changeValue(-1)"
+          >−</button>
+          <button
             type="button"
             class="setpoint-btn plus"
             aria-label="Увеличить"
-            @pointerdown.stop
+            :disabled="atHigh"
             @click="changeValue(1)"
-          >
-            <span>+</span>
-          </button>
+          >+</button>
         </div>
+
+        <p v-if="statusText" class="setpoint-status" data-test="setpoint-status">{{ statusText }}</p>
       </div>
 
       <p v-if="!mobile || isBoolean" class="setpoint-hint" data-test="setpoint-hint">
@@ -98,6 +105,12 @@ import { getTone } from '@/utils/tone';
 
 const ANGLE_THRESHOLD = 20; // градусов поворота на один шаг
 const WHEEL_THRESHOLD = 50; // накопленный deltaY на один шаг (один «щелчок» колеса ≈ 100)
+
+// Шкала: окружность r=130 в поле 300×300, видимая дуга — 270° (снизу открыта), начало — 135°
+const ARC_R = 130;
+const ARC_FULL = 2 * Math.PI * ARC_R;
+const ARC_LEN = ARC_FULL * 0.75;
+const ARC_START = 135;
 
 // Значение приходит из store/сервера в разном виде: число, boolean, 'ON'/'OFF', числовая строка
 function normalizeValue(raw) {
@@ -141,6 +154,10 @@ export default {
       wheelAccumulator: 0,
       centerX: 0,
       centerY: 0,
+      // Геометрия шкалы для шаблона (постоянная)
+      ARC_R,
+      ARC_FULL: ARC_FULL.toFixed(1),
+      ARC_LEN: ARC_LEN.toFixed(1),
     };
   },
 
@@ -167,6 +184,33 @@ export default {
       if (typeof v === 'boolean') return v ? 'ON' : 'OFF';
       return this.actualValue;
     },
+    // Доля шкалы (0…1) для значения
+    range() { return this.high > this.low ? this.high - this.low : 1; },
+    progressLen() {
+      if (this.isBoolean) return (this.currentValue ? ARC_LEN : 0).toFixed(1);
+      if (this.currentValue === null) return '0';
+      return (this.fraction(this.currentValue) * ARC_LEN).toFixed(1);
+    },
+    // Отметка текущего значения на шкале (только число)
+    actualMark() {
+      if (this.isBoolean) return null;
+      const v = normalizeValue(this.actualValue);
+      if (typeof v !== 'number') return null;
+      const a = (ARC_START + this.fraction(v) * 270) * Math.PI / 180;
+      return { x: (150 + ARC_R * Math.cos(a)).toFixed(1), y: (150 + ARC_R * Math.sin(a)).toFixed(1) };
+    },
+    atLow() { return typeof this.currentValue === 'number' && this.currentValue <= this.low; },
+    atHigh() { return typeof this.currentValue === 'number' && this.currentValue >= this.high; },
+    // Строка под кнопками: температура — нагрев/охлаждение, остальное — выше/ниже текущего
+    statusText() {
+      if (this.isBoolean || this.currentValue === null || !this.hasActual) return '';
+      const cur = normalizeValue(this.actualValue);
+      if (typeof cur !== 'number') return '';
+      const temp = /°\s*C/i.test(this.unit);
+      if (this.tone === 'is-warm') return temp ? 'Нагрев до уставки' : 'Уставка выше текущего';
+      if (this.tone === 'is-cool') return temp ? 'Охлаждение до уставки' : 'Уставка ниже текущего';
+      return 'Уставка достигнута';
+    },
     displayValue() {
       if (this.currentValue === null) return '—';
       if (this.isBoolean) return this.currentValue ? 'ON' : 'OFF';
@@ -190,6 +234,13 @@ export default {
   },
 
   methods: {
+    fraction(v) {
+      return Math.min(1, Math.max(0, (Number(v) - this.low) / this.range));
+    },
+    limitText(v) {
+      return `${Number(v.toFixed(decimalsOf(this.step)))}${this.unit && /°/.test(this.unit) ? '°' : ''}`;
+    },
+
     onKeydown(event) {
       switch (event.key) {
         case 'Escape':

@@ -48,6 +48,40 @@ describe('SetpointScreen', () => {
     w.unmount();
   });
 
+  test('шкала: дуга до уставки, отметка текущего, пределы, строка состояния, −/+ гаснут на границе', async () => {
+    const w = make({ setPoint: 21, actualValue: 20, unit: '°C', limLow: 16, limHigh: 22, limStep: 0.5, mobile: true });
+    const full = Number(w.find('.setpoint-arc-track').attributes('stroke-dasharray').split(' ')[0]);
+    const part = () => Number(w.find('.setpoint-arc-value').attributes('stroke-dasharray').split(' ')[0]);
+    expect(part()).toBeCloseTo(full * 5 / 6, 0); // (21 − 16) / (22 − 16)
+    expect(w.find('[data-test="setpoint-actual-mark"]').exists()).toBe(true);
+    expect(w.find('.setpoint-dial-limit.is-low').text()).toBe('16°');
+    expect(w.find('.setpoint-dial-limit.is-high').text()).toBe('22°');
+    expect(w.find('[data-test="setpoint-status"]').text()).toBe('Нагрев до уставки');
+    await w.find('.setpoint-btn.plus').trigger('click');
+    await w.find('.setpoint-btn.plus').trigger('click');
+    expect(part()).toBeCloseTo(full, 0);
+    expect(w.find('.setpoint-btn.plus').attributes('disabled')).toBeDefined();
+    expect(w.find('.setpoint-btn.minus').attributes('disabled')).toBeUndefined();
+    await w.setProps({ actualValue: 22 });
+    expect(w.find('[data-test="setpoint-status"]').text()).toBe('Уставка достигнута');
+    w.unmount();
+  });
+
+  test('шкала: не температура — «выше/ниже текущего»; реле — без отметки, пределов и строки состояния', async () => {
+    const h = make({ setPoint: 40, actualValue: 55, unit: '%', limLow: 20, limHigh: 80, limStep: 1 });
+    expect(h.find('[data-test="setpoint-status"]').text()).toBe('Уставка ниже текущего');
+    expect(h.find('.setpoint-dial-limit.is-low').text()).toBe('20');
+    h.unmount();
+    const r = make({ setPoint: 'OFF', actualValue: 'ON' });
+    expect(r.find('[data-test="setpoint-actual-mark"]').exists()).toBe(false);
+    expect(r.find('.setpoint-dial-limit').exists()).toBe(false);
+    expect(r.find('[data-test="setpoint-status"]').exists()).toBe(false);
+    expect(Number(r.find('.setpoint-arc-value').attributes('stroke-dasharray').split(' ')[0])).toBe(0);
+    await r.find('[data-test="setpoint-ring"]').trigger('click');
+    expect(r.find('[data-test="setpoint-ring"]').classes()).toContain('is-on');
+    r.unmount();
+  });
+
   test('Esc закрывает', async () => {
     const w = make({ setPoint: 20 });
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
