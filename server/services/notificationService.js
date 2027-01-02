@@ -83,8 +83,8 @@ function createNotificationService({
       };
     }
     // Формат для Telegram: место, что произошло, время и dID (чат может получать несколько dID)
-    const { place, detail } = rules.describeParts(item, { status: event.status, value: event.value, reason: event.reason });
-    const sent = await tg.sendNotificationEvent(recipients, { dID, status: event.status, place, detail, time: event.time, message: event.message }, photos);
+    const { room, text } = rules.shortParts(item, { status: event.status, value: event.value, reason: event.reason });
+    const sent = await tg.sendNotificationEvent(recipients, { dID, status: event.status, room, text, message: event.message }, photos);
     return { sent, reason: sent ? null : `не доставлено ни одному из ${recipients.length} (ошибка — строкой выше)` };
   }
 

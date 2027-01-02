@@ -197,14 +197,14 @@ describe('notificationService: каналы и кадры', () => {
     const [recipients, event] = tg.sendNotificationEvent.mock.calls[0];
     expect(recipients.map((u) => u.username)).toEqual(['a']);
     expect(event).toEqual({
-      dID: 'igumen', status: 'ON', place: 'Гостиная · Температура', detail: '26 °C (условие > 25 °C)', time: '2026-06-15T07:00:00.000Z', message: '',
+      dID: 'igumen', status: 'ON', room: 'Гостиная', text: 'температура 26 °C — выше 25', message: '',
     });
 
     setValue(20); // сброс тоже уходит в Telegram — с причиной
     await svc.checkDID('igumen');
     await new Promise((r) => setImmediate(r));
     expect(tg.sendNotificationEvent.mock.calls[1][1]).toMatchObject({
-      status: 'OFF', detail: 'условие больше не выполняется, сейчас 20 °C',
+      status: 'OFF', text: 'температура в норме, 20 °C',
     });
   });
 

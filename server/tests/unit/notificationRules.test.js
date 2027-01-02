@@ -93,3 +93,23 @@ describe('тексты', () => {
     expect(r.conditionText({ op: 'eq', value: false })).toBe('= OFF');
   });
 });
+
+describe('shortParts: короткий текст для Telegram', () => {
+  const { shortParts, shortValue } = require('../../services/notificationRules.js');
+  const T = { roomTitle: 'Гостиная', title: 'Температура', unit: '°C', condition: { op: 'gt', value: 25 } };
+
+  test('сработало: «температура 26,4 °C — выше 25»; пороги словами; логическое — без порога', () => {
+    expect(shortParts(T, { status: 'ON', value: 26.4 })).toEqual({ room: 'Гостиная', text: 'температура 26,4 °C — выше 25' });
+    expect(shortParts({ ...T, condition: { op: 'lte', value: 10.5 } }, { status: 'ON', value: 9 }).text).toBe('температура 9 °C — не выше 10,5');
+    expect(shortParts({ group: 'Ванная', title: 'Протечка', condition: { op: 'eq', value: true } }, { status: 'ON', value: 'ON' }))
+      .toEqual({ room: 'Ванная', text: 'протечка — вкл' });
+    expect(shortParts({ ...T, title: 'CO2', unit: 'ppm' }, { status: 'ON', value: 1200 }).text).toBe('CO2 1200 ppm — выше 25');
+  });
+
+  test('сброс: по условию — «в норме»; другие причины — словами', () => {
+    expect(shortParts(T, { status: 'OFF', value: 24, reason: 'condition' }).text).toBe('температура в норме, 24 °C');
+    expect(shortParts(T, { status: 'OFF', value: 24, reason: 'window' }).text).toBe('температура — контроль окончен, сейчас 24 °C');
+    expect(shortParts(T, { status: 'OFF', reason: 'removed' }).text).toBe('температура — уведомление удалено');
+    expect(shortValue(null)).toBe('—');
+  });
+});

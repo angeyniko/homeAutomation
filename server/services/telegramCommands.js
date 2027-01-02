@@ -28,7 +28,6 @@ const logger = require('./logger.js');
 const ov = require('./objectView.js');
 const rules = require('./notificationRules.js');
 const modeDefs = require('./modeStore.js');
-const REG = require('./regulatorEngine.js');
 
 const SET_TTL_MS = 5 * 60 * 1000;
 const SEC = { sp: 'setpoints', sy: 'system' };
@@ -48,6 +47,39 @@ const CHART_PERIODS = {
 const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const mskTime = (t) => (t ? new Date(t).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '');
 const isWord = (arg, words) => words.includes(ov.norm(arg));
+
+// ── Короткий вид /info ────────────────────────────────────────────────
+// Значение: число с запятой, логическое — «вкл» / «выкл» (как в уведомлениях, notificationRules.shortValue)
+function shortEntry(entry, unit) {
+  const v = entry?.value;
+  if (v === null || v === undefined || v === '') return '—';
+  if (ov.isBoolEntry(entry)) return ov.boolOf(v) ? 'вкл' : 'выкл';
+  return rules.shortValue(v, unit);
+}
+// Значки, общие для разных параметров (⚡ — мощность, энергия, напряжение…): название нужно всегда
+const NAMED_ICONS = new Set(['⚡', '⚙️']);
+
+// Регулятор одной строкой: «🔥 Нагрев до 20° · ночь», «✅ В зоне · уставка 20°», «⚠️ нет данных датчиков»
+const REG_WORDS = {
+  temperature: { heat: ['🔥', 'Нагрев'], cool: ['❄️', 'Охлаждение'], unit: '°' },
+  humidity: { heat: ['💧', 'Увлажнение'], cool: ['🌬', 'Осушение'], unit: ' %' },
+};
+const numRu = (v) => String(Number(Number(v).toFixed(2))).replace('.', ',');
+function regulatorShort(st, withTitle) {
+  const name = withTitle ? `${escapeHtml(st.title)}: ` : '';
+  const say = (word) => (withTitle ? word[0].toLowerCase() + word.slice(1) : word);
+  if (!st.enabled) return `🎯 ${name}${say('Выключен')}`;
+  if (st.noData) return `⚠️ ${name}${say(st.setpoint ? 'Нет данных датчиков' : 'Нет уставки')}`;
+  const w = REG_WORDS[st.kind] || REG_WORDS.temperature;
+  const sp = st.setpoint;
+  const target = sp && Number.isFinite(Number(sp.value)) ? `${numRu(sp.value)}${w.unit}` : '—';
+  const why = sp?.parts?.length ? ` · ${escapeHtml(sp.parts.map((p) => String(p.what).toLowerCase()).join(', '))}` : '';
+  const test = st.mode === 'test' ? ' (тест)' : '';
+  const run = w[st.demand];
+  return run
+    ? `${run[0]} ${name}${say(run[1])} до ${target}${why}${test}`
+    : `✅ ${name}${say('В зоне')} · уставка ${target}${why}${test}`;
+}
 
 // Кнопки меню; постоянная клавиатура под полем ввода — первые три
 const MENU = { all: '📋 Всё', rooms: '🏠 Комнаты', params: '📊 Параметры', cameras: '📷 Камеры' };
@@ -138,15 +170,18 @@ function createTelegramCommands({
     return fn(obj);
   }
 
-  // Регуляторы по комнатам (уровень 2+, как get/regulators в приложении): room → ['🎯 Название: 21,4 °C → 22 · нагрев']
+  // Регуляторы по комнатам (уровень 2+, как get/regulators в приложении): room → ['🔥 Нагрев до 20° · ночь'].
+  // Измерение уже есть в строке датчика выше, поэтому — только что делает и до какой уставки.
+  // Название регулятора — только если их в комнате несколько.
   function regulatorLines(obj) {
     const map = new Map();
     if (!regulation || obj.level < 2) return map;
     let list = [];
     try { list = regulation.states(obj.dID) || []; } catch (e) { logger.logErrorMessage(`[telegram] - регуляторы ${obj.dID}: ${e.message}`); }
+    const perRoom = new Map();
+    for (const st of list) perRoom.set(st.room, (perRoom.get(st.room) || 0) + 1);
     for (const st of list) {
-      const d = REG.describeState(st);
-      const line = `🎯 ${escapeHtml(st.title)}: ${d.problem ? '⚠️ ' : ''}${escapeHtml(d.line)}`;
+      const line = regulatorShort(st, perRoom.get(st.room) > 1);
       if (!map.has(st.room)) map.set(st.room, []);
       map.get(st.room).push(line);
     }
@@ -188,15 +223,21 @@ function createTelegramCommands({
     for (const key of [...viewCache.keys()]) if (!dID || key.startsWith(`${dID}|`)) viewCache.delete(key);
   }
 
+  // Значение коротко: «22,5 °C · уставка 21 🚨», логическое — «вкл» / «выкл»
   function itemValue(room, item, active) {
-    const sp = item.setpoint ? ` · уставка ${ov.formatValue(item.setpoint.entry, item.unit)}` : '';
+    const sp = item.setpoint ? ` · уставка ${shortEntry(item.setpoint.entry, '')}` : '';
     const alarm = active.has(`${room.key}:${item.section}:${item.key}`) ? ' 🚨' : '';
-    return `<b>${escapeHtml(ov.formatValue(item.entry, item.unit))}</b>${escapeHtml(sp)}${alarm}`;
+    return `${escapeHtml(shortEntry(item.entry, item.unit))}${escapeHtml(sp)}${alarm}`;
   }
 
+  // Комната: «🌡 22,5 °C · уставка 21», «⛲ Насос вкл». Название параметра не пишем, если его значок
+  // и так говорит, что это (свой значок, стандартное название, в комнате один такой), — иначе пишем.
   function roomText(room, active, regs = new Map()) {
+    const icons = new Map();
+    for (const i of room.items) icons.set(i.icon, (icons.get(i.icon) || 0) + 1);
+    const selfEvident = (i) => Boolean(i.unit) && i.icon !== '•' && i.title === i.stdTitle && icons.get(i.icon) === 1 && !NAMED_ICONS.has(i.icon);
     return [`🏠 <b>${escapeHtml(room.title)}</b>`,
-      ...room.items.map((i) => `${i.icon} ${escapeHtml(i.title)}: ${itemValue(room, i, active)}`),
+      ...room.items.map((i) => `${i.icon} ${selfEvident(i) ? '' : `${escapeHtml(i.title)} `}${itemValue(room, i, active)}`),
       ...(regs.get(room.key) || [])].join('\n');
   }
 
@@ -473,8 +514,13 @@ function createTelegramCommands({
       const act = Object.entries(status).filter(([, e]) => e?.status === 'ON')
         .sort(([, a], [, b]) => String(b.since).localeCompare(String(a.since)));
       if (!act.length) return ui.send(chatId, `✅ Активных уведомлений нет (объект <b>${escapeHtml(obj.dID)}</b>).`);
-      return ui.send(chatId, [`🚨 <b>Активные уведомления</b> · ${escapeHtml(obj.dID)}`,
-        ...act.map(([, e]) => `\n${escapeHtml(e.text || '')}\n🕒 с ${escapeHtml(mskTime(e.since))}`)].join('\n'));
+      return ui.send(chatId, [`🚨 <b>Активные</b> — ${act.length} · ${escapeHtml(obj.dID)}`,
+        ...act.map(([id, e]) => {
+          const it = items[id];
+          if (!it || e.value === undefined) return `${escapeHtml(e.text || '')} · с ${escapeHtml(mskTime(e.since))}`;
+          const { room, text } = rules.shortParts(it, { status: 'ON', value: e.value });
+          return `<b>${escapeHtml(room)}</b>: ${escapeHtml(text)} · с ${escapeHtml(mskTime(e.since))}`;
+        })].join('\n'));
     }
     if (isWord(arg, WORDS_ALL)) {
       const list = Object.values(items);

@@ -22,7 +22,7 @@ const ITEMS = {
   },
 };
 const STATUS = {
-  'room01:sensors:dTemp01': { status: 'ON', since: '2026-11-18T09:12:00.000Z', text: 'Гостиная · Температура: 26 °C (условие > 25 °C)' },
+  'room01:sensors:dTemp01': { status: 'ON', since: '2026-11-18T09:12:00.000Z', value: 26, text: 'Гостиная · Температура: 26 °C (условие > 25 °C)' },
 };
 
 const user = (extra = {}) => ({ username: 'ivan', dID: 'igumen', permissionLevel: 1, disabled: false, ...extra });
@@ -153,10 +153,11 @@ describe('/info', () => {
     const two = [user({ permissionLevel: 2 })];
     const a = setup({ regulation, users: two });
     await a.cmds.command(42, 'info', 'гостиная', two);
-    expect(a.last().html).toContain('🎯 Тепло: 20,45 °C → 19 (21 −2 Ночь) · нагрев');
+    expect(a.last().html).toContain('🔥 Нагрев до 19° · ночь');
+    expect(a.last().html).not.toContain('Тепло'); // один регулятор в комнате — без названия
     expect(a.last().html).not.toContain('Пол');
     await a.cmds.command(42, 'info', 'спальня', two);
-    expect(a.last().html).toContain('🎯 Пол &lt;спальня&gt;: ⚠️ нет данных датчиков (свежих 0 из 2)');
+    expect(a.last().html).toContain('⚠️ Нет данных датчиков');
     const b = setup({ regulation });
     await b.cmd('info', 'гостиная');
     expect(b.last().html).not.toContain('🎯');
@@ -165,17 +166,17 @@ describe('/info', () => {
   test('группа параметра: комнаты, своё название — рядом с комнатой', async () => {
     const { press, last } = setup({ config: RENAMED });
     await press('i:k:dTemp');
-    expect(last().html).toBe('🌡 <b>Температура</b>\nГостиная: <b>22.5 °C</b> · уставка 21 °C 🚨\nСпальня · Температура Улица: <b>19 °C</b> · уставка 20 °C');
+    expect(last().html).toBe('🌡 <b>Температура</b>\nГостиная: 22,5 °C · уставка 21 🚨\nСпальня · Температура Улица: 19 °C · уставка 20');
   });
 
   test('текстом: комната, группа по стандартному названию, своё название, не найдено', async () => {
     const { cmd, last } = setup({ config: RENAMED });
     await cmd('info', 'гост');
-    expect(last().html).toBe('🏠 <b>Гостиная</b>\n🌡 Температура: <b>22.5 °C</b> · уставка 21 °C 🚨\n⛲ Насос: <b>ON</b>');
+    expect(last().html).toBe('🏠 <b>Гостиная</b>\n🌡 22,5 °C · уставка 21 🚨\n⛲ Насос вкл');
     await cmd('info', 'температура');
     expect(last().html).toContain('Спальня · Температура Улица');
     await cmd('info', 'улица');
-    expect(last().html).toBe('🌡 <b>Температура</b>\nСпальня · Температура Улица: <b>19 °C</b> · уставка 20 °C');
+    expect(last().html).toBe('🌡 <b>Температура</b>\nСпальня · Температура Улица: 19 °C · уставка 20');
     await cmd('info', 'чердак');
     expect(last().html).toContain('Не найдено');
   });
@@ -220,9 +221,9 @@ describe('/info', () => {
   test('отдельный параметр скрыт — остальные в комнате и группе видны', async () => {
     const { press, last } = setup({ hidden: { items: ['room01|sensors|dTemp01'] } });
     await press('i:r:room01');
-    expect(last().html).toBe('🏠 <b>Гостиная</b>\n⛲ Насос: <b>ON</b>');
+    expect(last().html).toBe('🏠 <b>Гостиная</b>\n⛲ Насос вкл');
     await press('i:k:dTemp');
-    expect(last().html).toBe('🌡 <b>Температура</b>\nСпальня: <b>19 °C</b> · уставка 20 °C');
+    expect(last().html).toBe('🌡 <b>Температура</b>\nСпальня: 19 °C · уставка 20');
   });
 
   test('🎬 видео по запросу: только в этот чат; нет службы или камера занята — причина', async () => {
@@ -279,7 +280,7 @@ describe('/photo и /alarm', () => {
   test('/alarm активные и все', async () => {
     const { cmd, last } = setup();
     await cmd('alarm', 'активные');
-    expect(last().html).toContain('Гостиная · Температура: 26 °C (условие &gt; 25 °C)');
+    expect(last().html).toContain('<b>Гостиная</b>: температура 26 °C — выше 25 · с ');
     await cmd('alarm', 'все');
     expect(last().html).toContain('🚨 <b>Гостиная · Температура</b> &gt; 25 °C');
     expect(last().html).toContain('контроль: 08:00–20:00; сб, вс');

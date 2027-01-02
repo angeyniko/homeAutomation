@@ -351,16 +351,24 @@ describe('telegramService: входящие сообщения', () => {
 });
 
 describe('telegramService: уведомления по условиям', () => {
-  const event = { dID: 'igumen', status: 'ON', place: 'Гостиная · Температура', detail: '26 °C (условие > 25 °C)', time: '2026-11-18T09:12:00.000Z' };
+  const event = { dID: 'igumen', status: 'ON', room: 'Гостиная', text: 'температура 26,4 °C — выше 25' };
 
-  test('формат: место, что произошло, время по МСК и dID; HTML экранируется', () => {
-    expect(formatNotificationEvent(event)).toBe(
-      '🚨 <b>Гостиная · Температура</b>\n26 °C (условие &gt; 25 °C)\n🕒 18.11.2026, 12:12:00 · <i>igumen</i>'
-    );
-    expect(formatNotificationEvent({ ...event, message: 'Кто-то <вошёл>' }).split('\n').slice(0, 2))
-      .toEqual(['🚨 <b>Кто-то &lt;вошёл&gt;</b>', event.place]);
-    expect(formatNotificationEvent({ ...event, status: 'OFF', detail: 'условие больше не выполняется' }))
-      .toContain('✅ <b>Снято: Гостиная · Температура</b>');
+  test('формат коротко: комната и что с параметром; своё сообщение — заголовком; объект — только по запросу; HTML экранируется', () => {
+    expect(formatNotificationEvent(event)).toBe('🚨 <b>Гостиная</b>: температура 26,4 °C — выше 25');
+    expect(formatNotificationEvent({ ...event, message: 'Кто-то <вошёл>' }))
+      .toBe('🚨 <b>Кто-то &lt;вошёл&gt;</b>\nГостиная: температура 26,4 °C — выше 25');
+    expect(formatNotificationEvent({ ...event, status: 'OFF', text: 'температура в норме, 24 °C' }))
+      .toBe('✅ <b>Гостиная</b>: температура в норме, 24 °C');
+    expect(formatNotificationEvent({ ...event, room: 'A<b>', showObject: true })).toBe('🚨 <b>A&lt;b&gt;</b>: температура 26,4 °C — выше 25\n<i>igumen</i>');
+  });
+
+  test('объект подписан, только если чат подключён к нескольким объектам', async () => {
+    const one = setup({ linked: [{}] });
+    await one.service.sendNotificationEvent([account()], event);
+    expect(one.bot.sendMessage.mock.calls[0][1]).not.toContain('igumen');
+    const two = setup({ linked: [{}, { username: 'petr', dID: 'dacha' }] });
+    await two.service.sendNotificationEvent([account()], event);
+    expect(two.bot.sendMessage.mock.calls[0][1]).toBe('🚨 <b>Гостиная</b>: температура 26,4 °C — выше 25\n<i>igumen</i>');
   });
 
   test('событие — со звуком, сброс — беззвучно; один чат получает один раз; затем кадры', async () => {

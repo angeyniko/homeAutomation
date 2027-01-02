@@ -99,14 +99,15 @@ function formatNotification(msg) {
 //   26.4 °C (условие > 25 °C)             условие больше не выполняется, сейчас 24 °C
 //   🕒 18.11.2026, 12:12:00 · igumen      🕒 18.11.2026, 12:40:05 · igumen
 // message — своё сообщение пользователя (только при срабатывании): первой строкой, место — под ним
-function formatNotificationEvent({ dID, status, place, detail, time, message }) {
+// Уведомление коротко (notificationRules.shortParts): «🚨 <b>Гостиная</b>: температура 26,4 °C — выше 25»,
+// сброс — «✅ <b>Гостиная</b>: температура в норме, 24 °C». Время Telegram показывает сам у сообщения;
+// объект — строкой ниже, только если чат подключён к нескольким (showObject).
+function formatNotificationEvent({ dID, status, room, text, message, showObject = false }) {
   const on = status === 'ON';
-  const when = time ? new Date(time).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '';
-  return [
-    ...(on && message ? [`🚨 <b>${escapeHtml(message)}</b>`, escapeHtml(place)] : [`${on ? '🚨' : '✅'} <b>${on ? '' : 'Снято: '}${escapeHtml(place)}</b>`]),
-    escapeHtml(detail),
-    `🕒 ${escapeHtml(when)} · <i>${escapeHtml(dID)}</i>`,
-  ].join('\n');
+  const main = on && message
+    ? [`🚨 <b>${escapeHtml(message)}</b>`, `${escapeHtml(room)}: ${escapeHtml(text)}`]
+    : [`${on ? '🚨' : '✅'} <b>${escapeHtml(room)}</b>: ${escapeHtml(text)}`];
+  return [...main, ...(showObject ? [`<i>${escapeHtml(dID)}</i>`] : [])].join('\n');
 }
 
 function generateCode() {
@@ -658,11 +659,14 @@ function createTelegramService({
 
   // Уведомление по условию: текст (событие — со звуком, сброс — беззвучно), затем кадры камер
   async function sendNotificationEvent(users, event, photos = []) {
-    const text = formatNotificationEvent(event);
     const extra = { disable_notification: event.status !== 'ON' };
     let sent = 0;
     const recipients = uniqueChats(users);
     for (const user of recipients) {
+      // Объект подписываем, только если чат подключён к нескольким — иначе и так ясно, откуда
+      const linked = await userStore.findAllByTelegramChatId(user.telegram.chatId).catch(() => []);
+      const showObject = new Set(linked.filter((u) => !u.disabled).map((u) => u.dID)).size > 1;
+      const text = formatNotificationEvent({ ...event, showObject });
       if (await deliver(user, (chatId) => bot.sendMessage(chatId, text, extra))) sent++;
       await sleep(40);
     }

@@ -125,6 +125,38 @@ function describeParts(item, { status, value, reason } = {}) {
   return { place, detail: `${why}${value !== undefined ? `, сейчас ${formatValue(value, item.unit)}` : ''}` };
 }
 
+// ── Короткий вид для Telegram: «Гостиная: температура 26,4 °C — выше 25» ─────────
+// Число — с запятой, как пишут по-русски; логическое — «вкл» / «выкл».
+function shortValue(raw, unit = '') {
+  const v = normalizeValue(raw);
+  if (v === null) return '—';
+  if (typeof v === 'boolean') return v ? 'вкл' : 'выкл';
+  return `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ` ${unit}` : ''}`;
+}
+
+const OP_WORDS = { gt: 'выше', lt: 'ниже', gte: 'не ниже', lte: 'не выше', eq: 'равно', ne: 'не равно' };
+
+// «Температура» → «температура»; аббревиатуры («CO2», «ИК») не трогаем
+const lcFirst = (s) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+
+// Части короткого текста: room — комната, text — что с параметром
+function shortParts(item, { status, value, reason } = {}) {
+  const room = item.roomTitle || item.group || item.room || '';
+  const what = lcFirst(String(item.title || item.item || ''));
+  const val = shortValue(value, item.unit);
+  const isBool = typeof normalizeValue(value) === 'boolean';
+  if (status === 'ON') {
+    const words = OP_WORDS[item.condition?.op];
+    const limit = item.condition ? shortValue(item.condition.value) : '';
+    if (isBool || !words) return { room, text: `${what} — ${val}` };
+    return { room, text: `${what} ${val} — ${words} ${limit}` };
+  }
+  const now = value !== undefined ? val : null;
+  if (reason === 'condition' || !reason) return { room, text: now ? `${what} в норме, ${now}` : `${what} в норме` };
+  const why = { window: 'контроль окончен', mode: 'режим сменился', removed: 'уведомление удалено' }[reason] || 'сброшено';
+  return { room, text: `${what} — ${why}${now ? `, сейчас ${now}` : ''}` };
+}
+
 // Текст события одной строкой: «Гостиная · Температура: 26 °C (условие > 25 °C)»
 function describe(item, opts = {}) {
   const { place, detail } = describeParts(item, opts);
@@ -145,4 +177,6 @@ module.exports = {
   conditionText,
   describeParts,
   describe,
+  shortValue,
+  shortParts,
 };
