@@ -375,7 +375,7 @@ export default {
       event.stopPropagation();
       this.show({
         items: [
-          { label: this.unreadMessages ? `Сообщения (${this.unreadMessages})` : 'Сообщения', action: 'messages' },
+          { label: 'Сообщения', action: 'messages', badge: this.unreadMessages > 99 ? '99+' : (this.unreadMessages || null) },
           { label: 'Профиль',   action: 'profile'  },
           // Статистика — если включена на сервере (STATISTICS_ENABLED, приходит при входе)
           ...(this.$store.getters['statistics/enabled'] ? [{ label: 'Статистика', action: 'statistics' }] : []),
@@ -389,8 +389,9 @@ export default {
           ...(this.level >= 3 ? [{ label: 'Пользователи', action: 'users' }] : []),
           // Меню Telegram-бота: что видно в /info — администратор объекта, как и маршрут /telegram
           ...(this.level >= 3 ? [{ label: 'Telegram-бот', action: 'telegram' }] : []),
-          { label: 'Настройки', action: 'settings' }, // Новый пункт
-          { label: 'Выйти',     action: 'logout'   },
+          { label: 'Настройки', action: 'settings' },
+          { divider: true },
+          { label: 'Выйти',     action: 'logout', danger: true },
         ],
         anchorElement: event.currentTarget,
       });
